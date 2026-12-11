@@ -92,4 +92,4 @@ server/seed-test.sh --delete
 ## Known limitations
 
 - Apple Notes does not export checklist state, so real checklists show as plain lists. `ul.checklist` / `li.checked` styles exist for data that does include it.
-- Attachments and images are not exported (v1 is text only).
+- Images show once loaded online, then come from the `notes-img` cache (cleared on sign-out). Other attachments are not exported.

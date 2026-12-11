@@ -29,7 +29,7 @@ Mac                                  Home server (Docker)                      A
 
 ### Limitations
 
-- Text only for now: attachments and inline images are not exported.
+- Inline images (drawings, photos) are stored as CouchDB attachments. Other attachments (PDFs, audio, files) are not exported.
 - Password-protected notes are skipped.
 - macOS only (Apple Notes has no API elsewhere).
 
