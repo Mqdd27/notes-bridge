@@ -26,10 +26,10 @@ A PWA for browsing your notes, jotting down new ones and deleting old ones, styl
 
 ## New notes
 
-1. **Write:** the compose button opens a plain-text form (title + text, no formatting). **Done** stores the note in the outbox. It shows at the top of **All Notes** under *Waiting for Mac*, labelled *Not sent yet* until the server has it.
+1. **Write:** the compose button opens a plain-text form (title + text, no formatting). **Done** stores the note in the outbox. It shows in the **Queue** folder, labelled *Not sent yet* until the server has it, then *Waiting for Mac*.
 2. **Send:** the outbox is sent as soon as the app is open and online, even if the note was written offline. A lost response is harmless: the server answers 409 for a document it already has.
 3. **On the Mac:** at the start of its next run (at most 5 minutes) the exporter creates one note per `inbox:*` document in the folder **From Notes Bridge**. The body is the title as the first line, then each line of text as a `<div>`. The exporter records the document id in `~/Library/Application Support/notes-bridge/inbox-done.json` *before* deleting anything. A crash in between, or a re-sent document, never creates a second note.
-4. **Done:** the new note is exported in the same run, then the `inbox:*` document is deleted. In the web app the pending entry gives way to the real note.
+4. **Done:** the new note is exported in the same run, then the `inbox:*` document is deleted. In the web app the entry leaves the Queue and the real note appears in **From Notes Bridge**.
 
 **Limitations:**
 - New notes only. Existing notes stay read-only, and a sent note cannot be edited or withdrawn from the app.
@@ -50,7 +50,7 @@ The entry disappears from the web app on its next sync. A note still marked *Not
 
 ## Deleting notes
 
-The trash button (top right of a note) asks for confirmation, then saves a `delete:note:<id>` request to the outbox. The note disappears from the app at once. The request is sent like a new note.
+The trash button (top right of a note) asks for confirmation, then saves a `delete:note:<id>` request to the outbox. The request is sent like a new note and shows in the **Queue** folder. Until the Mac has deleted the note, it stays in its folder, labelled *Deleting…*.
 
 On its next run the exporter moves the note to **Recently Deleted** in Apple Notes, so it can be restored there for 30 days. The note disappears from CouchDB and from every device. The exporter only acts on notes that are live and already exported. A note that is already in Recently Deleted is never touched, so a repeated request can never delete anything for good. Editing a note's text from the app is still not possible.
 
