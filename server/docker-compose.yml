@@ -1,3 +1,5 @@
+name: notes-bridge
+
 services:
   couchdb:
     image: couchdb:3
