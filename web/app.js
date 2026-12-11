@@ -232,9 +232,18 @@ function parseRoute() {
   if (kind === 'f') return { view: 'list', folder, id: null };
   return { view: 'folders', folder: ALL, id: null };
 }
+// On phones, moving between panes slides like an iOS navigation stack.
+const DEPTH = { folders: 0, list: 1, note: 2 };
+const wide = matchMedia('(min-width: 768px)'), still = matchMedia('(prefers-reduced-motion: reduce)');
 function onRoute() {
+  const next = parseRoute(), dir = DEPTH[next.view] - DEPTH[route.view];
+  if (!dir || wide.matches || still.matches || !document.startViewTransition) return showRoute(next);
+  document.documentElement.dataset.nav = dir > 0 ? 'push' : 'pop';
+  document.startViewTransition(() => showRoute(next));
+}
+function showRoute(next) {
   const prev = route;
-  route = parseRoute();
+  route = next;
   document.body.dataset.view = route.view;
   if (prev.folder !== route.folder) {
     query = $('#search').value = '';

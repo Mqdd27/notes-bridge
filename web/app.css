@@ -216,3 +216,41 @@ svg { width: 22px; height: 22px; flex: none; }
 }
 #compose input { font-size: 28px; font-weight: 700; padding-top: 16px; }
 #compose textarea { flex: 1; resize: none; font-size: 17px; line-height: 1.5; padding-top: 8px; padding-bottom: 20px; }
+
+/* ---------- motion (iOS-like) ---------- */
+.row, .folder { transition: background-color .3s; }
+.row:active, .folder:active { background: var(--sel); transition: none; }
+.pending:active { background: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Navigation: push slides in from the right, pop slides back out. */
+  ::view-transition-old(root), ::view-transition-new(root) {
+    animation-duration: .38s;
+    animation-timing-function: cubic-bezier(.2, .8, .2, 1);
+    mix-blend-mode: normal;
+  }
+  [data-nav="push"]::view-transition-new(root) { animation-name: nav-in; box-shadow: -6px 0 24px rgba(0, 0, 0, .18); }
+  [data-nav="push"]::view-transition-old(root) { animation-name: nav-under; }
+  [data-nav="pop"]::view-transition-old(root) { animation-name: nav-out; z-index: 1; box-shadow: -6px 0 24px rgba(0, 0, 0, .18); }
+  [data-nav="pop"]::view-transition-new(root) { animation-name: nav-back; }
+
+  /* New note: a sheet that rises from the bottom. Menu: fades and grows a little. */
+  #compose, #menu, #compose::backdrop, #menu::backdrop {
+    transition-property: transform, opacity, background-color, overlay, display;
+    transition-duration: .35s;
+    transition-timing-function: cubic-bezier(.2, .8, .2, 1);
+    transition-behavior: allow-discrete;
+  }
+  #compose:not([open]) { transform: translateY(100%); }
+  #menu:not([open]) { opacity: 0; transform: scale(.94); }
+  #compose:not([open])::backdrop, #menu:not([open])::backdrop { background-color: transparent; }
+  @starting-style {
+    #compose[open] { transform: translateY(100%); }
+    #menu[open] { opacity: 0; transform: scale(.94); }
+    #compose[open]::backdrop, #menu[open]::backdrop { background-color: transparent; }
+  }
+}
+@keyframes nav-in { from { transform: translateX(100%); } }
+@keyframes nav-under { to { transform: translateX(-30%); filter: brightness(.92); } }
+@keyframes nav-out { to { transform: translateX(100%); } }
+@keyframes nav-back { from { transform: translateX(-30%); filter: brightness(.92); } }
