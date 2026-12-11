@@ -1,8 +1,8 @@
 // Release checklist: bump CACHE here and ?v= in index.html (and SHELL below).
-const CACHE = 'notes-v1';
+const CACHE = 'notes-v2';
 const SHELL = [
   './',
-  'app.css?v=1',
+  'app.css?v=2',
   'app.js?v=1',
   'vendor/purify.min.js?v=3.5.1',
   'manifest.webmanifest',

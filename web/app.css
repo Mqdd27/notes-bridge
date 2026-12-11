@@ -56,6 +56,8 @@ svg { width: 22px; height: 22px; flex: none; }
   #list { border-right: 1px solid var(--sep); }
   .back { visibility: hidden; }
   .bar-title { font-size: 20px; }
+  #note .bar { display: none; }
+  #note-body { padding-top: 20px; }
 }
 
 /* ---------- bars ---------- */
@@ -130,6 +132,7 @@ svg { width: 22px; height: 22px; flex: none; }
   font-size: 17px; line-height: 1.5; overflow-wrap: anywhere;
 }
 .note-content > :first-child { font-size: 1.75em; font-weight: 700; line-height: 1.25; margin-bottom: .3em; }
+.note-content > :first-child :is(h1, h2, h3) { font-size: inherit; margin: 0; }
 .note-content h1 { font-size: 1.6em; margin: .6em 0 .2em; }
 .note-content h2 { font-size: 1.3em; margin: .6em 0 .2em; }
 .note-content h3 { font-size: 1.1em; margin: .6em 0 .2em; }
