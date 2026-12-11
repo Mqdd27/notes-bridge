@@ -15,7 +15,7 @@ Mac                                  Home server (Docker)                      A
 
 - **Mac:** a LaunchAgent runs the exporter every 5 minutes. It reads Apple Notes over Apple Events and pushes only what changed, as user `notes_writer`.
 - **Server:** CouchDB holds one document per note. Caddy serves the web app and proxies `/db`. Cloudflare Tunnel and Access in front are optional.
-- **Browser:** the PWA logs in as `notes_web`, keeps a copy in IndexedDB and follows `_changes` while it is open. New notes written there become `inbox:*` documents. On its next run the exporter turns each one into a note in the folder **Dari Samsung** and deletes the document.
+- **Browser:** the PWA logs in as `notes_web`, keeps a copy in IndexedDB and follows `_changes` while it is open. New notes written there become `inbox:*` documents. On its next run the exporter turns each one into a note in the folder **From Notes Bridge** and deletes the document.
 
 > **Status:** exporter, server, web app and scheduled sync work. Creating notes from the web app is next.
 
@@ -124,7 +124,7 @@ This resends every note, ignoring saved state. Use it after restoring or recreat
 | `NOTES_BRIDGE_URL` | (required) | CouchDB database URL, e.g. `https://notes.example.com/db/notes`. |
 | `NOTES_BRIDGE_KEYCHAIN_SERVICE` | `notes-bridge` | Keychain service holding the credentials. |
 | `NOTES_BRIDGE_SKIP_FOLDERS` | `Recently Deleted,Baru Dihapus` | Comma-separated folder names to skip. Add the name your macOS language uses for "Recently Deleted". |
-| `NOTES_BRIDGE_INBOX_FOLDER` | `Dari Samsung` | Folder that receives notes created in the web app. Created if missing. |
+| `NOTES_BRIDGE_INBOX_FOLDER` | `From Notes Bridge` | Folder that receives notes created in the web app. Created if missing. |
 | `NOTES_BRIDGE_INBOX_ACCOUNT` | `iCloud` | Account that holds that folder (falls back to the default account). |
 | `NOTES_BRIDGE_LOG` | `~/Library/Logs/notes-bridge.log` | Log file. |
 

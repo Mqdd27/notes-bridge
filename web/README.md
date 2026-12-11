@@ -28,7 +28,7 @@ A PWA for browsing your notes and jotting down new ones, styled after Apple Note
 
 1. **Write:** the compose button opens a plain-text form (title + text, no formatting). **Done** stores the note in the outbox. It shows at the top of **All Notes** under *Waiting for Mac*, labelled *Not sent yet* until the server has it.
 2. **Send:** the outbox is sent as soon as the app is open and online, even if the note was written offline. A lost response is harmless: the server answers 409 for a document it already has.
-3. **On the Mac:** at the start of its next run (at most 5 minutes) the exporter creates one note per `inbox:*` document in the folder **Dari Samsung**. The body is the title as the first line, then each line of text as a `<div>`. The exporter records the document id in `~/Library/Application Support/notes-bridge/inbox-done.json` *before* deleting anything. A crash in between, or a re-sent document, never creates a second note.
+3. **On the Mac:** at the start of its next run (at most 5 minutes) the exporter creates one note per `inbox:*` document in the folder **From Notes Bridge**. The body is the title as the first line, then each line of text as a `<div>`. The exporter records the document id in `~/Library/Application Support/notes-bridge/inbox-done.json` *before* deleting anything. A crash in between, or a re-sent document, never creates a second note.
 4. **Done:** the new note is exported in the same run, then the `inbox:*` document is deleted. In the web app the pending entry gives way to the real note.
 
 **Limitations:**
