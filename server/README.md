@@ -27,7 +27,7 @@ Cloudflare Access ─► Cloudflare Tunnel ─► 127.0.0.1:8085 Caddy ─┬─
 git clone https://github.com/<you>/notes-bridge.git
 cd notes-bridge/server
 cp .env.example .env
-for v in COUCHDB_PASSWORD WRITER_PASSWORD READER_PASSWORD; do
+for v in COUCHDB_PASSWORD WRITER_PASSWORD WEB_PASSWORD; do
   sed -i "s/^$v=.*/$v=$(openssl rand -hex 24)/" .env
 done
 chmod 600 .env
@@ -41,16 +41,18 @@ docker compose up -d
 | --- | --- |
 | Databases | `_users`, `_replicator` and `notes` (`q=1`, `n=1`). |
 | `notes_writer` (role `writer`) | Used by the Mac exporter. |
-| `notes_reader` (role `reader`) | Used by the web app. |
-| `notes/_security` | Only the `writer` and `reader` roles can access the database. No anonymous access. |
-| `_design/auth` | A `validate_doc_update` that rejects every write except from `writer` or an admin, so `notes_reader` is strictly read-only. |
+| `notes_web` (role `web`) | Used by the web app. |
+| `notes/_security` | Only the `writer` and `web` roles can access the database. No anonymous access. |
+| `_design/auth` | A `validate_doc_update`: `writer` and admins may write anything. `web` may only **create** `inbox:*` documents (`type`, `title`, `text` of at most 20,000 characters, `created`); it can never change or delete a document, its own included. |
+
+Upgrading from a version with `notes_reader`: add `WEB_PASSWORD` to `.env` and run `./setup-db.sh`. Once the web app is logged in as `notes_web`, remove `READER_PASSWORD` from `.env` and run it again; that deletes `notes_reader`.
 
 Check that it works:
 
 ```bash
 curl -s localhost:8085/db/                                            # CouchDB welcome JSON
-curl -s -u notes_reader:<pw> localhost:8085/db/notes                  # 200
-curl -s -u notes_reader:<pw> -X POST -H 'Content-Type: application/json' \
+curl -s -u notes_web:<pw> localhost:8085/db/notes                     # 200
+curl -s -u notes_web:<pw> -X POST -H 'Content-Type: application/json' \
   -d '{"x":1}' localhost:8085/db/notes                                # 403 forbidden
 docker stats --no-stream                                              # idle memory
 ```

@@ -1,6 +1,6 @@
 # Web app
 
-A read-only PWA for browsing your notes, styled after Apple Notes, in light and dark mode. Plain HTML, CSS and ES modules, with no build step, no framework and no npm.
+A PWA for browsing your notes and jotting down new ones, styled after Apple Notes, in light and dark mode. Plain HTML, CSS and ES modules, with no build step, no framework and no npm.
 
 | File | Purpose |
 | --- | --- |
@@ -11,7 +11,7 @@ A read-only PWA for browsing your notes, styled after Apple Notes, in light and 
 | `manifest.webmanifest`, `icons/` | Install metadata and icons. |
 | `vendor/purify.min.js` | [DOMPurify](https://github.com/cure53/DOMPurify) **3.5.1**, MPL-2.0 or Apache-2.0. The only dependency. |
 
-**Size:** `app.js` + `app.css` are about **7.4 KB gzipped**. DOMPurify adds about 12 KB.
+**Size:** `app.js` + `app.css` are about **8.6 KB gzipped**. DOMPurify adds about 12 KB.
 
 ## How it works
 
@@ -21,7 +21,32 @@ A read-only PWA for browsing your notes, styled after Apple Notes, in light and 
 - **Offline:** everything renders from memory, so reading and searching work without a connection.
 - **Rendering:** the list is rendered 100 rows at a time.
 - **Note bodies:** the note HTML is sanitized with DOMPurify before it is rendered. Links open in a new tab with `rel="noopener noreferrer"`.
+- **New notes:** the compose button (top right of the list) saves the note to an IndexedDB outbox first, so it works offline. The outbox is sent as `PUT /db/notes/inbox:<uuid>` whenever the app is open and online. See [New notes](#new-notes).
 - **Cloudflare Access:** if the Access session expires, the app shows "Sesi habis. Muat ulang". Reloading the page goes through the Access login again.
+
+## New notes
+
+1. **Write:** the compose button opens a plain-text form (title + text, no formatting). **Selesai** stores the note in the outbox. It shows at the top of **Semua** under *Menunggu Mac*, labelled *Belum terkirim* until the server has it.
+2. **Send:** the outbox is sent as soon as the app is open and online, even if the note was written offline. A lost response is harmless: the server answers 409 for a document it already has.
+3. **On the Mac:** at the start of its next run (at most 5 minutes) the exporter creates one note per `inbox:*` document in the folder **Dari Samsung**. The body is the title as the first line, then each line of text as a `<div>`. The exporter records the document id in `~/Library/Application Support/notes-bridge/inbox-done.json` *before* deleting anything. A crash in between, or a re-sent document, never creates a second note.
+4. **Done:** the new note is exported in the same run, then the `inbox:*` document is deleted. In the web app the pending entry gives way to the real note.
+
+**Limitations:**
+- New notes only. Existing notes stay read-only, and a sent note cannot be edited or withdrawn from the app.
+- Plain text, at most 20,000 characters (title at most 1,000).
+- Nothing happens while the Mac is off or asleep. Notes wait on the server until it is back.
+
+**Cancel a note that is still "Menunggu Mac".** On the server, delete its `inbox:*` document as the admin before the Mac picks it up:
+
+```bash
+cd /opt/notes-bridge/server && set -a && . ./.env && set +a
+curl -s -u "$COUCHDB_USER:$COUCHDB_PASSWORD" \
+  'http://127.0.0.1:8085/db/notes/_all_docs?startkey="inbox:"&endkey="inbox:\ufff0"&include_docs=true'
+curl -s -u "$COUCHDB_USER:$COUCHDB_PASSWORD" -X DELETE \
+  'http://127.0.0.1:8085/db/notes/inbox:<uuid>?rev=<rev>'
+```
+
+The entry disappears from the web app on its next sync. A note still marked *Belum terkirim* exists only on that phone: **Keluar dan hapus data lokal** drops it.
 
 ## Deploy
 
