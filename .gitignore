@@ -2,3 +2,4 @@ exporter/out/
 exporter/.env
 .DS_Store
 *.swp
+server/.env

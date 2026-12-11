@@ -1,0 +1,27 @@
+services:
+  couchdb:
+    image: couchdb:3
+    restart: unless-stopped
+    environment:
+      COUCHDB_USER: ${COUCHDB_USER}
+      COUCHDB_PASSWORD: ${COUCHDB_PASSWORD}
+    volumes:
+      - couchdb-data:/opt/couchdb/data
+      - ./couchdb/local.ini:/opt/couchdb/etc/local.d/zz-notes-bridge.ini:ro
+    # No ports: CouchDB is reachable only through Caddy.
+    mem_limit: 512m
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8085}:8085"   # local only; exposed via Cloudflare Tunnel
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../web:/srv:ro
+    depends_on:
+      - couchdb
+    mem_limit: 64m
+
+volumes:
+  couchdb-data:

@@ -1,0 +1,30 @@
+{
+	admin off
+	auto_https off
+}
+
+# Plain HTTP: TLS is terminated by Cloudflare.
+:8085 {
+	log
+	encode zstd gzip
+
+	# No Fauxton over the internet; administer over SSH.
+	handle /db/_utils* {
+		respond 404
+	}
+
+	redir /db /db/
+
+	# /db/* -> CouchDB with the /db prefix stripped.
+	handle_path /db/* {
+		reverse_proxy couchdb:5984 {
+			header_up X-Forwarded-Proto https
+			flush_interval -1 # stream _changes longpoll responses
+		}
+	}
+
+	handle {
+		root * /srv
+		file_server
+	}
+}
