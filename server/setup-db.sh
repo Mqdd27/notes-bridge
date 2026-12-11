@@ -7,7 +7,7 @@ set -a; . ./.env; set +a
 
 BASE="http://127.0.0.1:${HTTP_PORT:-8085}/db"
 
-for v in COUCHDB_USER COUCHDB_PASSWORD WRITER_PASSWORD READER_PASSWORD; do
+for v in COUCHDB_USER COUCHDB_PASSWORD WRITER_PASSWORD WEB_PASSWORD; do
   [[ -n "${!v:-}" ]] || { echo "missing $v in .env" >&2; exit 1; }
   [[ "${!v}" =~ ^[A-Za-z0-9._~-]+$ ]] || { echo "$v: use only letters, digits and . _ ~ -" >&2; exit 1; }
 done
@@ -52,13 +52,35 @@ user() {
   call PUT "/_users/$id" "{$(revfield "$(rev "/_users/$id")")\"_id\":\"$id\",\"name\":\"$1\",\"password\":\"$2\",\"roles\":[\"$3\"],\"type\":\"user\"}" "201 202"
 }
 user notes_writer "$WRITER_PASSWORD" writer
-user notes_reader "$READER_PASSWORD" reader
+user notes_web "$WEB_PASSWORD" web
+
+# Legacy read-only user from before notes_web: kept only while READER_PASSWORD is set.
+if [[ -n "${READER_PASSWORD:-}" ]]; then
+  user notes_reader "$READER_PASSWORD" reader
+else
+  r=$(rev /_users/org.couchdb.user:notes_reader)
+  if [[ -n "$r" ]]; then call DELETE "/_users/org.couchdb.user:notes_reader?rev=$r" "" "200"; fi
+fi
 
 # Only members can read; nobody anonymous.
-call PUT /notes/_security '{"admins":{"names":[],"roles":[]},"members":{"names":[],"roles":["writer","reader"]}}' "200"
+call PUT /notes/_security '{"admins":{"names":[],"roles":[]},"members":{"names":[],"roles":["writer","web","reader"]}}' "200"
 
-# Only "writer" (and admins) may write.
-VDU="function (newDoc, oldDoc, userCtx) { var r = userCtx.roles; if (r.indexOf('_admin') !== -1 || r.indexOf('writer') !== -1) return; throw({forbidden: 'read-only user'}); }"
+# "writer" and admins may write anything. "web" may only create new inbox:* documents
+# (no updates, no deletes). Everyone else is read-only.
+VDU=$(tr -s ' \n' ' ' <<'JS'
+function (doc, old, ctx) {
+  var r = ctx.roles;
+  if (r.indexOf('_admin') !== -1 || r.indexOf('writer') !== -1) return;
+  if (r.indexOf('web') === -1) throw({forbidden: 'read-only user'});
+  if (old || doc._deleted) throw({forbidden: 'web may only create documents'});
+  if (doc._id.indexOf('inbox:') !== 0 || doc.type !== 'inbox') throw({forbidden: 'web may only create inbox:* documents of type inbox'});
+  for (var k in doc) if (['_id', '_rev', '_revisions', 'type', 'title', 'text', 'created'].indexOf(k) === -1) throw({forbidden: 'unexpected field ' + k});
+  if (typeof doc.title !== 'string' || doc.title.length > 1000) throw({forbidden: 'title must be a string of at most 1000 characters'});
+  if (typeof doc.text !== 'string' || doc.text.length > 20000) throw({forbidden: 'text must be a string of at most 20000 characters'});
+  if (typeof doc.created !== 'string' || isNaN(Date.parse(doc.created))) throw({forbidden: 'created must be an ISO 8601 date'});
+}
+JS
+)
 call PUT /notes/_design/auth "{$(revfield "$(rev /notes/_design/auth)")\"validate_doc_update\":\"$VDU\"}" "201 202"
 
 echo "done"
