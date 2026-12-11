@@ -5,6 +5,7 @@
 
 const DB = '/db';
 const ALL = '*';          // "all notes" pseudo-folder
+const QUEUE = '~queue';   // requests waiting for the Mac
 const PAGE = 100;         // list rows rendered per chunk
 const DAY = 864e5;
 
@@ -61,7 +62,7 @@ let query = '';
 
 const fkey = d => `${d.account}|${d.folder}`;
 const leaf = path => path.split('/').pop();
-const folderName = k => k === ALL ? 'All Notes' : leaf(k.slice(k.indexOf('|') + 1));
+const folderName = k => k === ALL ? 'All Notes' : k === QUEUE ? 'Queue' : leaf(k.slice(k.indexOf('|') + 1));
 
 function prep(d) {
   const title = d.title || '';
@@ -104,12 +105,12 @@ const clean = html => DOMPurify.sanitize(html || '', {
   FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select'],
 });
 
-// Real notes, without requests waiting for the Mac and without notes asked to be deleted.
-function realNotes() {
-  const gone = new Set();
-  for (const d of notes.values()) if (d.type === 'delete') gone.add(d._id.slice('delete:'.length));
-  return [...notes.values()].filter(d => d.type === 'note' && !gone.has(d._id));
-}
+// Real notes. A note asked to be deleted stays in its folder until the Mac deletes it.
+const realNotes = () => [...notes.values()].filter(d => d.type === 'note');
+// Requests waiting for the Mac (new notes, deletions), newest first.
+const queued = () => [...notes.values()].filter(d => d.type === 'inbox' || d.type === 'delete')
+  .sort((a, b) => (a.created < b.created ? 1 : -1));
+const deleting = () => new Set(queued().filter(d => d.type === 'delete').map(d => d._id.slice('delete:'.length)));
 
 // ---------- render: folders ----------
 function renderFolders() {
@@ -120,11 +121,11 @@ function renderFolders() {
     counts.set(k, (counts.get(k) || 0) + 1);
     accounts.add(d.account);
   }
-  const row = (k, name, n, depth) =>
+  const row = (k, name, n, depth, icon = 'folder') =>
     `<a class="folder" href="#/f/${enc(k)}" data-k="${esc(k)}" style="--depth:${depth}">` +
-    `<svg><use href="#i-folder"/></svg><span class="name">${esc(name)}</span><span class="count">${n}</span></a>`;
+    `<svg><use href="#i-${icon}"/></svg><span class="name">${esc(name)}</span><span class="count">${n}</span></a>`;
 
-  let html = row(ALL, 'All Notes', all.length, 0), lastAcc;
+  let html = row(ALL, 'All Notes', all.length, 0) + row(QUEUE, 'Queue', queued().length, 0, 'clock'), lastAcc;
   for (const k of [...counts.keys()].sort((a, b) => a.localeCompare(b, 'en'))) {
     const i = k.indexOf('|'), acc = k.slice(0, i), path = k.slice(i + 1);
     if (accounts.size > 1 && acc !== lastAcc) { html += `<p class="group-label">${esc(acc)}</p>`; lastAcc = acc; }
@@ -145,26 +146,43 @@ const more = new IntersectionObserver(es => {
 
 function renderList() {
   const f = route.folder, q = query.trim().toLowerCase();
+  $('#list-title').textContent = folderName(f);
+  const box = $('#note-list'), top = box.scrollTop;
+  if (f === QUEUE) {
+    items = [];
+    box.innerHTML = renderQueue(q);
+    return;
+  }
   items = realNotes()
     .filter(d => (f === ALL || fkey(d) === f) && (!q || d._s.includes(q)))
     .sort((a, b) => (a.modified < b.modified ? 1 : -1));
-  // New notes waiting for the Mac go on top of "All Notes".
-  const pending = f !== ALL ? [] : [...notes.values()]
-    .filter(d => d.type === 'inbox' && (!q || d._s.includes(q)))
-    .sort((a, b) => (a.created < b.created ? 1 : -1));
-  $('#list-title').textContent = folderName(f);
-  const box = $('#note-list'), top = box.scrollTop;
-  box.innerHTML = items.length || pending.length ? '' : `<p class="empty">${q ? 'No Results' : 'No Notes'}</p>`;
-  if (pending.length) {
-    box.innerHTML = '<h2 class="group">Waiting for Mac</h2>' + pending.map(d =>
-      `<div class="row pending"><div class="row-title">${esc(d.title || 'New Note')}</div>` +
-      `<div class="row-sub"><time>${d._queued ? 'Not sent yet' : 'Waiting for Mac'}</time>${esc(d._snip)}</div></div>`).join('');
-  }
+  box.innerHTML = items.length ? '' : `<p class="empty">${q ? 'No Results' : 'No Notes'}</p>`;
   shown = 0; lastGroup = null;
   showMore();
   box.scrollTop = top;
 }
+// What is waiting for the Mac: new notes and deletions.
+function renderQueue(q) {
+  const list = queued().filter(d => {
+    const t = d.type === 'delete' ? notes.get(d._id.slice('delete:'.length)) : d;
+    return !q || (t && t._s.includes(q));
+  });
+  if (!list.length) return `<p class="empty">${q ? 'No Results' : 'Nothing waiting for the Mac'}</p>`;
+  return list.map(d => {
+    const status = d._queued ? 'Not sent yet' : 'Waiting for Mac';
+    if (d.type === 'inbox') {
+      return `<div class="row pending"><div class="row-title">${esc(d.title || 'New Note')}</div>` +
+        `<div class="row-sub"><time>${status}</time>${esc(d._snip)}</div>` +
+        `<div class="row-folder"><svg><use href="#i-compose"/></svg>New note</div></div>`;
+    }
+    const t = notes.get(d._id.slice('delete:'.length));
+    return `<div class="row pending"><div class="row-title">${esc(t ? t.title || 'New Note' : 'Deleted note')}</div>` +
+      `<div class="row-sub"><time>${status}</time>${t ? esc(leaf(t.folder)) : ''}</div>` +
+      `<div class="row-folder"><svg><use href="#i-trash"/></svg>Delete</div></div>`;
+  }).join('');
+}
 function showMore() {
+  const del = deleting();
   let html = '';
   const end = Math.min(shown + PAGE, items.length);
   for (; shown < end; shown++) {
@@ -172,7 +190,7 @@ function showMore() {
     if (g !== lastGroup) { html += `<h2 class="group">${g}</h2>`; lastGroup = g; }
     html += `<a class="row" href="#/n/${enc(route.folder)}/${enc(d._id)}" data-id="${esc(d._id)}">` +
       `<div class="row-title">${esc(d.title || 'New Note')}</div>` +
-      `<div class="row-sub"><time>${fmtDate(d.modified)}</time>${esc(d._snip)}</div>` +
+      `<div class="row-sub">${del.has(d._id) ? '<time class="deleting">Deleting…</time>' : `<time>${fmtDate(d.modified)}</time>`}${esc(d._snip)}</div>` +
       (route.folder === ALL ? `<div class="row-folder"><svg><use href="#i-folder"/></svg>${esc(leaf(d.folder))}</div>` : '') +
       `</a>`;
   }
@@ -193,7 +211,7 @@ function renderNote() {
   const back = $('#note-back');
   back.href = `#/f/${enc(route.folder)}`;
   back.querySelector('span').textContent = folderName(route.folder);
-  $('#delete-btn').hidden = !d;
+  $('#delete-btn').hidden = !d || deleting().has(d._id);
   if (!d) {
     box.dataset.key = '';
     box.innerHTML = route.id ? '<p class="empty">Note not found</p>' : '';
@@ -321,8 +339,8 @@ $('#compose-form').addEventListener('submit', async e => {
   const d = { _id: 'inbox:' + crypto.randomUUID(), type: 'inbox', title, text, created: new Date().toISOString() };
   await outboxPut(d);
   notes.set(d._id, prep({ ...d, _queued: true }));
-  location.hash = '#/f/' + enc(ALL);
-  renderList();
+  location.hash = '#/f/' + enc(QUEUE);
+  renderAll();
   flushOutbox();
 });
 
