@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="app.css?v=3">
+<link rel="stylesheet" href="app.css?v=4">
 <script>
 // Apply the theme before first paint (no flash).
 (function () {
@@ -18,7 +18,7 @@
 })();
 </script>
 <script src="vendor/purify.min.js?v=3.5.1" defer></script>
-<script type="module" src="app.js?v=1"></script>
+<script type="module" src="app.js?v=2"></script>
 </head>
 <body data-view="folders">
 
@@ -27,6 +27,7 @@
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5L21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="7.5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="16.5" cy="12" r="1.4" fill="currentColor"/></symbol>
+  <symbol id="i-compose" viewBox="0 0 24 24"><path d="M11 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5V13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M17.6 3.6a1.9 1.9 0 0 1 2.8 2.8L12 14.8l-3.6.8.8-3.6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
 </svg>
 
 <main id="app">
@@ -42,6 +43,7 @@
     <header class="bar">
       <a class="back" href="#/"><svg><use href="#i-back"/></svg>Folder</a>
       <h1 id="list-title" class="bar-title">Semua</h1>
+      <button id="new-btn" class="icon-btn" aria-label="Catatan baru"><svg><use href="#i-compose"/></svg></button>
     </header>
     <label class="search">
       <svg><use href="#i-search"/></svg>
@@ -68,6 +70,18 @@
     <button type="submit">Masuk</button>
   </form>
 </div>
+
+<dialog id="compose" aria-label="Catatan baru">
+  <form id="compose-form">
+    <header class="compose-bar">
+      <button id="compose-cancel" type="button">Batal</button>
+      <span>Catatan Baru</span>
+      <button type="submit" class="done">Selesai</button>
+    </header>
+    <input id="compose-title" name="title" placeholder="Judul" maxlength="1000" autocomplete="off">
+    <textarea name="text" placeholder="Tulis catatan…" maxlength="20000"></textarea>
+  </form>
+</dialog>
 
 <dialog id="menu">
   <form method="dialog">

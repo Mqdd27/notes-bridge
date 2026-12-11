@@ -13,6 +13,9 @@ const KEYCHAIN_SERVICE = env('NOTES_BRIDGE_KEYCHAIN_SERVICE', 'notes-bridge');
 // "Recently Deleted" has no flag in the scripting API, so it is skipped by name (English + Indonesian UI).
 const SKIP_FOLDERS = env('NOTES_BRIDGE_SKIP_FOLDERS', 'Recently Deleted,Baru Dihapus').split(',').map(s => s.trim());
 const STATE_DIR = env('HOME', '') + '/Library/Application Support/notes-bridge';
+// New notes from the web app (inbox:* documents) land here.
+const INBOX_ACCOUNT = env('NOTES_BRIDGE_INBOX_ACCOUNT', 'iCloud');
+const INBOX_FOLDER = env('NOTES_BRIDGE_INBOX_FOLDER', 'Dari Samsung');
 const BATCH = 100;
 
 const app = Application.currentApplication();
@@ -143,6 +146,46 @@ function toDoc(n) {
   };
 }
 
+// ---------- inbox: notes created in the web app ----------
+const escHtml = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+function inboxFolder() {
+  const acc = Notes.accounts.whose({ name: INBOX_ACCOUNT })()[0] || Notes.defaultAccount();
+  const find = () => acc.folders.whose({ name: INBOX_FOLDER })()[0];
+  if (!find()) acc.folders.push(Notes.Folder({ name: INBOX_FOLDER }));
+  return find();
+}
+
+// Creates one Apple Note per inbox:* document and returns the documents, to be deleted
+// once the run has exported the new notes. Created ids are recorded in their own file
+// (so --full cannot forget them) before anything is deleted: a crash in between, or a
+// web app that re-sends a document, never makes a second note.
+// ponytail: the done-list only grows (~50 bytes per note); prune it if that ever matters.
+function createFromInbox(c) {
+  const path = STATE_DIR + '/inbox-done.json';
+  const done = new Set(JSON.parse(readFile(path) || '[]'));
+  const u = encodeURIComponent;
+  const rows = http('GET', `${DB_URL}/_all_docs?include_docs=true&startkey=${u('"inbox:"')}&endkey=${u('"inbox:\ufff0"')}`).rows;
+  const docs = [];
+  let folder = null;
+  for (const { doc } of rows) {
+    try {
+      if (!done.has(doc._id)) {
+        folder = folder || inboxFolder();
+        const lines = [String(doc.title || ''), ...String(doc.text || '').split('\n')];
+        folder.notes.push(Notes.Note({ body: lines.map(l => `<div>${l ? escHtml(l) : '<br>'}</div>`).join('') }));
+        done.add(doc._id);
+        writeFile(path, JSON.stringify([...done]));
+      }
+      docs.push(doc);
+    } catch (e) {
+      c.inboxFailed++;
+      log(`error creating note from ${doc._id}: ${e.message}`);
+    }
+  }
+  return docs;
+}
+
 // ---------- CouchDB send ----------
 // Returns { ok: Map(_id -> rev), failed: [_id] }. Retries conflicts once with the latest _rev.
 function bulkSend(docs) {
@@ -184,10 +227,16 @@ function run(argv) {
   const prevState = JSON.parse(readFile(statePath) || '{}'); // for revs even on --full
   const saveState = () => writeFile(statePath, JSON.stringify(state));
 
-  const c = { read: 0, sent: 0, deleted: 0, skipped: 0, errors: 0 };
+  const c = { read: 0, sent: 0, deleted: 0, skipped: 0, errors: 0, inbox: 0, inboxFailed: 0 };
   let fatal = false;
 
   try {
+    // First turn web app inbox documents into notes, so this run exports them.
+    let inbox = [];
+    if (!dry) {
+      try { inbox = createFromInbox(c); } catch (e) { c.inboxFailed++; log(`error reading inbox: ${e.message}`); }
+    }
+
     const all = listNotes();
     c.read = all.length;
     const live = new Set();
@@ -245,6 +294,12 @@ function run(argv) {
         c.errors += r.failed.length;
         saveState();
       }
+      if (inbox.length) {
+        const r = bulkSend(inbox.map(d => ({ _id: d._id, _rev: d._rev, _deleted: true })));
+        c.inbox = r.ok.size;
+        c.inboxFailed += r.failed.length;
+        r.failed.forEach(id => log(`error deleting ${id}`));
+      }
     }
   } catch (e) {
     fatal = true;
@@ -252,6 +307,6 @@ function run(argv) {
     log(`fatal: ${e.message}`);
   }
 
-  log(`read=${c.read} sent=${c.sent} deleted=${c.deleted} skipped_locked=${c.skipped} errors=${c.errors} duration=${((Date.now() - t0) / 1000).toFixed(1)}s${dry ? ' (dry-run)' : ''}`);
+  log(`read=${c.read} sent=${c.sent} deleted=${c.deleted} skipped_locked=${c.skipped} errors=${c.errors} inbox=${c.inbox} inbox_failed=${c.inboxFailed} duration=${((Date.now() - t0) / 1000).toFixed(1)}s${dry ? ' (dry-run)' : ''}`);
   if (fatal) $.exit(1);
 }

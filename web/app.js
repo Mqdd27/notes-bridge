@@ -1,5 +1,7 @@
-// notes-bridge web app: read-only Apple Notes viewer.
+// notes-bridge web app: Apple Notes viewer.
 // One-way sync from CouchDB _changes into IndexedDB; everything renders from memory.
+// The only write: new notes go to an IndexedDB outbox, then to inbox:* documents that
+// the Mac turns into real notes.
 
 const DB = '/db';
 const ALL = '*';          // "all notes" pseudo-folder
@@ -13,10 +15,13 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 // ---------- IndexedDB ----------
 let dbp;
 const idb = () => dbp ||= new Promise((res, rej) => {
-  const r = indexedDB.open('notes-bridge', 1);
-  r.onupgradeneeded = () => {
-    r.result.createObjectStore('notes', { keyPath: '_id' });
-    r.result.createObjectStore('meta');
+  const r = indexedDB.open('notes-bridge', 2);
+  r.onupgradeneeded = e => {
+    if (e.oldVersion < 1) {
+      r.result.createObjectStore('notes', { keyPath: '_id' });
+      r.result.createObjectStore('meta');
+    }
+    if (e.oldVersion < 2) r.result.createObjectStore('outbox', { keyPath: '_id' });
   };
   r.onsuccess = () => res(r.result);
   r.onerror = () => rej(r.error);
@@ -30,18 +35,23 @@ async function tx(stores, mode, fn) {
     t.onerror = t.onabort = () => rej(t.error);
   });
 }
-const idbAll = () => tx('notes', 'readonly', t => t.objectStore('notes').getAll());
+const idbAll = (store = 'notes') => tx(store, 'readonly', t => t.objectStore(store).getAll());
 const metaGet = k => tx('meta', 'readonly', t => t.objectStore('meta').get(k));
 // Notes and last_seq in one transaction, so a crash never skips changes.
-const idbApply = (puts, dels, seq) => tx(['notes', 'meta'], 'readwrite', t => {
-  const s = t.objectStore('notes');
+const idbApply = (puts, dels, seq) => tx(['notes', 'meta', 'outbox'], 'readwrite', t => {
+  const s = t.objectStore('notes'), o = t.objectStore('outbox');
   puts.forEach(d => s.put(d));
-  dels.forEach(id => s.delete(id));
+  dels.forEach(id => { s.delete(id); o.delete(id); }); // inbox handled by the Mac: never resend
   t.objectStore('meta').put(seq, 'last_seq');
 });
-const idbClear = () => tx(['notes', 'meta'], 'readwrite', t => {
-  t.objectStore('notes').clear();
-  t.objectStore('meta').clear();
+const idbClear = () => tx(['notes', 'meta', 'outbox'], 'readwrite', t => {
+  for (const n of ['notes', 'meta', 'outbox']) t.objectStore(n).clear();
+});
+const outboxPut = d => tx('outbox', 'readwrite', t => { t.objectStore('outbox').put(d); });
+// Sent: move from the outbox to the notes store, as the server now has it.
+const outboxSent = d => tx(['outbox', 'notes'], 'readwrite', t => {
+  t.objectStore('outbox').delete(d._id);
+  t.objectStore('notes').put(d);
 });
 
 // ---------- state ----------
@@ -94,10 +104,14 @@ const clean = html => DOMPurify.sanitize(html || '', {
   FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select'],
 });
 
+// Real notes, without inbox documents waiting for the Mac.
+const realNotes = () => [...notes.values()].filter(d => d.type === 'note');
+
 // ---------- render: folders ----------
 function renderFolders() {
   const counts = new Map(), accounts = new Set();
-  for (const d of notes.values()) {
+  const all = realNotes();
+  for (const d of all) {
     const k = fkey(d);
     counts.set(k, (counts.get(k) || 0) + 1);
     accounts.add(d.account);
@@ -106,7 +120,7 @@ function renderFolders() {
     `<a class="folder" href="#/f/${enc(k)}" data-k="${esc(k)}" style="--depth:${depth}">` +
     `<svg><use href="#i-folder"/></svg><span class="name">${esc(name)}</span><span class="count">${n}</span></a>`;
 
-  let html = row(ALL, 'Semua', notes.size, 0), lastAcc;
+  let html = row(ALL, 'Semua', all.length, 0), lastAcc;
   for (const k of [...counts.keys()].sort((a, b) => a.localeCompare(b, 'id'))) {
     const i = k.indexOf('|'), acc = k.slice(0, i), path = k.slice(i + 1);
     if (accounts.size > 1 && acc !== lastAcc) { html += `<p class="group-label">${esc(acc)}</p>`; lastAcc = acc; }
@@ -127,12 +141,21 @@ const more = new IntersectionObserver(es => {
 
 function renderList() {
   const f = route.folder, q = query.trim().toLowerCase();
-  items = [...notes.values()]
+  items = realNotes()
     .filter(d => (f === ALL || fkey(d) === f) && (!q || d._s.includes(q)))
     .sort((a, b) => (a.modified < b.modified ? 1 : -1));
+  // New notes waiting for the Mac go on top of "Semua".
+  const pending = f !== ALL ? [] : [...notes.values()]
+    .filter(d => d.type === 'inbox' && (!q || d._s.includes(q)))
+    .sort((a, b) => (a.created < b.created ? 1 : -1));
   $('#list-title').textContent = folderName(f);
   const box = $('#note-list'), top = box.scrollTop;
-  box.innerHTML = items.length ? '' : `<p class="empty">${q ? 'Tidak ada hasil' : 'Tidak ada catatan'}</p>`;
+  box.innerHTML = items.length || pending.length ? '' : `<p class="empty">${q ? 'Tidak ada hasil' : 'Tidak ada catatan'}</p>`;
+  if (pending.length) {
+    box.innerHTML = '<h2 class="group">Menunggu Mac</h2>' + pending.map(d =>
+      `<div class="row pending"><div class="row-title">${esc(d.title || 'Catatan Baru')}</div>` +
+      `<div class="row-sub"><time>${d._queued ? 'Belum terkirim' : 'Menunggu Mac'}</time>${esc(d._snip)}</div></div>`).join('');
+  }
   shown = 0; lastGroup = null;
   showMore();
   box.scrollTop = top;
@@ -208,7 +231,7 @@ async function applyChanges(results, seq) {
   const puts = [], dels = [];
   for (const r of results) {
     if (r.deleted) { dels.push(r.id); notes.delete(r.id); }
-    else if (r.doc && r.doc.type === 'note') { puts.push(r.doc); notes.set(r.id, prep({ ...r.doc })); }
+    else if (r.doc && (r.doc.type === 'note' || r.doc.type === 'inbox')) { puts.push(r.doc); notes.set(r.id, prep({ ...r.doc })); }
   }
   await idbApply(puts, dels, seq);
   if (puts.length || dels.length) renderAll();
@@ -223,6 +246,7 @@ async function syncLoop() {
     while (!document.hidden) {
       ctl = new AbortController();
       try {
+        await flushOutbox();
         const since = (await metaGet('last_seq')) ?? 0;
         const res = await fetch(
           `${DB}/notes/_changes?since=${enc(since)}&include_docs=true&feed=longpoll&timeout=55000&limit=500`,
@@ -252,6 +276,50 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { ctl?.abort(); wake?.(); } else syncLoop();
 });
 addEventListener('online', () => wake?.());
+
+// ---------- new notes: outbox -> inbox:* documents ----------
+let flushing = false;
+async function flushOutbox() {
+  if (flushing || document.hidden) return;
+  flushing = true;
+  try {
+    for (const d of await idbAll('outbox')) {
+      const res = await fetch(`${DB}/notes/${enc(d._id)}`, {
+        method: 'PUT', credentials: 'include', redirect: 'manual', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d),
+      });
+      if (res.status === 401) { showLogin(); return; }
+      if (res.status === 403) { setSync('Catatan baru ditolak server. Masuk dengan pengguna web.'); return; }
+      // 409: already on the server (an earlier send whose answer got lost).
+      if (!res.ok && res.status !== 409) return;
+      const rev = res.ok ? (await res.json()).rev : undefined;
+      const sent = rev ? { ...d, _rev: rev } : d;
+      await outboxSent(sent);
+      notes.set(d._id, prep({ ...sent }));
+      renderList();
+    }
+  } catch { /* offline: the sync loop tries again */ } finally {
+    flushing = false;
+  }
+}
+
+const compose = $('#compose');
+$('#new-btn').addEventListener('click', () => { compose.showModal(); $('#compose-title').focus(); });
+$('#compose-cancel').addEventListener('click', () => { compose.close(); $('#compose-form').reset(); });
+$('#compose-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const title = f.get('title').trim(), text = f.get('text').replace(/\s+$/, '');
+  compose.close();
+  e.target.reset();
+  if (!title && !text) return;
+  const d = { _id: 'inbox:' + crypto.randomUUID(), type: 'inbox', title, text, created: new Date().toISOString() };
+  await outboxPut(d);
+  notes.set(d._id, prep({ ...d, _queued: true }));
+  location.hash = '#/f/' + enc(ALL);
+  renderList();
+  flushOutbox();
+});
 
 // ---------- login ----------
 function showLogin() { $('#login').hidden = false; setSync('Belum masuk'); }
@@ -306,6 +374,7 @@ $('#search').addEventListener('input', e => {
 // ---------- start ----------
 applyTheme();
 for (const d of await idbAll()) notes.set(d._id, prep(d));
+for (const d of await idbAll('outbox')) notes.set(d._id, prep({ ...d, _queued: true }));
 route = parseRoute();
 document.body.dataset.view = route.view;
 renderAll();

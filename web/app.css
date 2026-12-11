@@ -192,3 +192,28 @@ svg { width: 22px; height: 22px; flex: none; }
 :root[data-theme="dark"] .segmented button[aria-pressed="true"] { background: #636366; }
 .menu-danger { border: 0; background: none; color: #D70015; padding: 8px 0; cursor: pointer; text-align: left; }
 :root[data-theme="dark"] .menu-danger { color: #FF6961; }
+
+/* ---------- new note ---------- */
+.pending { opacity: .75; }
+.pending time { color: var(--link); }
+#compose {
+  border: 0; padding: 0; margin: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+  background: var(--bg); color: var(--text);
+}
+@media (min-width: 768px) {
+  #compose { margin: auto; width: min(640px, 90vw); height: min(720px, 85vh); border-radius: 14px; }
+}
+#compose::backdrop { background: rgba(0, 0, 0, .35); }
+#compose-form { display: flex; flex-direction: column; height: 100%; margin: 0; }
+.compose-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: calc(env(safe-area-inset-top) + 8px) 8px 8px;
+  background: var(--bar); border-bottom: 1px solid var(--sep); font-weight: 600;
+}
+.compose-bar button { border: 0; background: none; color: var(--accent); font-size: 17px; padding: 6px 8px; cursor: pointer; }
+.compose-bar .done { font-weight: 600; }
+#compose input, #compose textarea { font: inherit;
+  border: 0; outline: none; background: none; color: var(--text); padding: 0 20px;
+}
+#compose input { font-size: 28px; font-weight: 700; padding-top: 16px; }
+#compose textarea { flex: 1; resize: none; font-size: 17px; line-height: 1.5; padding-top: 8px; padding-bottom: 20px; }
