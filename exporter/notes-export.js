@@ -1,0 +1,257 @@
+// notes-bridge exporter: Apple Notes -> CouchDB (one-way).
+// Run: osascript -l JavaScript notes-export.js [--dry-run] [--full]
+// Only uses what ships with macOS: JXA, curl, security.
+
+ObjC.import('Foundation');
+ObjC.import('stdlib');
+
+const ENV = ObjC.unwrap($.NSProcessInfo.processInfo.environment);
+const env = (k, d) => (ENV[k] ? ObjC.unwrap(ENV[k]) : d);
+
+const DB_URL = env('NOTES_BRIDGE_URL', '').replace(/\/+$/, ''); // e.g. https://notes.example.com/db/notes
+const KEYCHAIN_SERVICE = env('NOTES_BRIDGE_KEYCHAIN_SERVICE', 'notes-bridge');
+// "Recently Deleted" has no flag in the scripting API, so it is skipped by name (English + Indonesian UI).
+const SKIP_FOLDERS = env('NOTES_BRIDGE_SKIP_FOLDERS', 'Recently Deleted,Baru Dihapus').split(',').map(s => s.trim());
+const STATE_DIR = env('HOME', '') + '/Library/Application Support/notes-bridge';
+const BATCH = 100;
+
+const app = Application.currentApplication();
+app.includeStandardAdditions = true;
+const fm = $.NSFileManager.defaultManager;
+
+const log = (...a) => console.log(...a); // JXA console.log -> stderr
+
+// ---------- files ----------
+function readFile(path) {
+  const s = $.NSString.stringWithContentsOfFileEncodingError(path, $.NSUTF8StringEncoding, null);
+  return s.isNil() ? null : ObjC.unwrap(s);
+}
+function writeFile(path, text) {
+  $(text).writeToFileAtomicallyEncodingError(path, true, $.NSUTF8StringEncoding, null);
+}
+function mkdirp(path) {
+  fm.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(path, true, $(), null);
+}
+function cwd() { return ObjC.unwrap(fm.currentDirectoryPath); }
+
+// ---------- secrets + http ----------
+function secret(account) {
+  return app.doShellScript(`/usr/bin/security find-generic-password -s '${KEYCHAIN_SERVICE}' -a '${account}' -w`);
+}
+
+let CREDS = null;
+function creds() {
+  if (!CREDS) CREDS = {
+    cfId: secret('cf-client-id'),
+    cfSecret: secret('cf-client-secret'),
+    user: secret('couch-user'),
+    pass: secret('couch-password'),
+  };
+  return CREDS;
+}
+
+// curl config-file quoting: wrap in "", escape \ and "
+const q = s => '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+
+// Secrets go to curl via stdin (--config -), never argv or log.
+function http(method, url, body) {
+  const c = creds();
+  const cfg = [
+    `url = ${q(url)}`,
+    `request = ${q(method)}`,
+    `header = ${q('CF-Access-Client-Id: ' + c.cfId)}`,
+    `header = ${q('CF-Access-Client-Secret: ' + c.cfSecret)}`,
+    `header = ${q('Content-Type: application/json')}`,
+    `user = ${q(c.user + ':' + c.pass)}`,
+    'silent', 'show-error', 'max-time = 120',
+    `write-out = ${q('\\n%{http_code}')}`,
+  ];
+  let bodyPath = null;
+  if (body !== undefined) {
+    bodyPath = STATE_DIR + '/request-body.json';
+    writeFile(bodyPath, JSON.stringify(body));
+    cfg.push(`data-binary = ${q('@' + bodyPath)}`);
+  }
+
+  const task = $.NSTask.alloc.init;
+  task.launchPath = '/usr/bin/curl';
+  task.arguments = ['--config', '-'];
+  const inP = $.NSPipe.pipe, outP = $.NSPipe.pipe;
+  task.standardInput = inP;
+  task.standardOutput = outP;
+  task.launch;
+  inP.fileHandleForWriting.writeData($(cfg.join('\n') + '\n').dataUsingEncoding($.NSUTF8StringEncoding));
+  inP.fileHandleForWriting.closeFile;
+  const data = outP.fileHandleForReading.readDataToEndOfFile;
+  task.waitUntilExit;
+  if (bodyPath) fm.removeItemAtPathError(bodyPath, null);
+
+  const out = ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding)) || '';
+  const nl = out.lastIndexOf('\n');
+  const status = parseInt(out.slice(nl + 1), 10) || 0;
+  const text = out.slice(0, nl);
+  if (status < 200 || status >= 300) throw new Error(`${method} ${url} -> HTTP ${status}`);
+  return JSON.parse(text);
+}
+
+// ---------- Apple Notes ----------
+const Notes = Application('Notes');
+
+// Bulk-read id / modificationDate / passwordProtected per folder (3 Apple Events per folder, not per note).
+function listNotes() {
+  const notes = [];
+  const seenFolders = new Set();
+  function walk(folder, account, path) {
+    const fid = folder.id();
+    if (seenFolders.has(fid)) return;
+    seenFolders.add(fid);
+    const name = folder.name();
+    if (SKIP_FOLDERS.includes(name)) return;
+    const full = path ? path + '/' + name : name;
+    const ids = folder.notes.id();
+    const mods = folder.notes.modificationDate();
+    const locked = folder.notes.passwordProtected();
+    for (let i = 0; i < ids.length; i++) {
+      notes.push({ id: ids[i], modified: mods[i].toISOString(), locked: locked[i], folderRef: folder, index: i, folder: full, account });
+    }
+    for (const sub of folder.folders()) walk(sub, account, full);
+  }
+  for (const acc of Notes.accounts()) {
+    const accName = acc.name(), accId = acc.id();
+    // acc.folders() may include nested folders; start only from top-level ones so paths come out right.
+    // (container().class() throws "Can't convert types" in Notes, so compare ids.)
+    for (const f of acc.folders()) {
+      if (f.container().id() === accId) walk(f, accName, '');
+    }
+  }
+  return notes;
+}
+
+function toDoc(n) {
+  const note = n.folderRef.notes[n.index];
+  return {
+    _id: 'note:' + encodeURIComponent(n.id),
+    type: 'note',
+    title: note.name(),
+    folder: n.folder,
+    account: n.account,
+    // v1 is text only: drop inline images (base64 data URIs bloat docs).
+    html: note.body().replace(/<img\b[^>]*>/gi, ''),
+    text: note.plaintext(),
+    created: note.creationDate().toISOString(),
+    modified: n.modified,
+  };
+}
+
+// ---------- CouchDB send ----------
+// Returns { ok: Map(_id -> rev), failed: [_id] }. Retries conflicts once with the latest _rev.
+function bulkSend(docs) {
+  const ok = new Map(), failed = [];
+  for (let i = 0; i < docs.length; i += BATCH) {
+    let batch = docs.slice(i, i + BATCH);
+    for (let attempt = 0; attempt < 2 && batch.length; attempt++) {
+      const res = http('POST', DB_URL + '/_bulk_docs', { docs: batch });
+      const conflicts = [];
+      res.forEach((r, k) => {
+        if (r.ok) ok.set(r.id, r.rev);
+        else if (r.error === 'conflict' && attempt === 0) conflicts.push(batch[k]);
+        else failed.push(r.id);
+      });
+      if (!conflicts.length) break;
+      const revs = http('POST', DB_URL + '/_all_docs', { keys: conflicts.map(d => d._id) }).rows;
+      batch = [];
+      conflicts.forEach((d, k) => {
+        const row = revs[k];
+        const exists = row && row.value && !row.value.deleted;
+        if (d._deleted && !exists) { ok.set(d._id, null); return; } // already gone
+        batch.push(Object.assign({}, d, { _rev: exists ? row.value.rev : undefined }));
+      });
+    }
+  }
+  return { ok, failed };
+}
+
+// ---------- main ----------
+function run(argv) {
+  const t0 = Date.now();
+  const dry = argv.includes('--dry-run');
+  const full = argv.includes('--full');
+  if (!dry && !DB_URL) { log('fatal: NOTES_BRIDGE_URL is not set (see README)'); $.exit(1); }
+  mkdirp(STATE_DIR);
+  // Dry runs keep their own state so they never poison the real one.
+  const statePath = STATE_DIR + (dry ? '/state.dry-run.json' : '/state.json');
+  const state = full ? {} : JSON.parse(readFile(statePath) || '{}');
+  const prevState = JSON.parse(readFile(statePath) || '{}'); // for revs even on --full
+  const saveState = () => writeFile(statePath, JSON.stringify(state));
+
+  const c = { read: 0, sent: 0, deleted: 0, skipped: 0, errors: 0 };
+  let fatal = false;
+
+  try {
+    const all = listNotes();
+    c.read = all.length;
+    const live = new Set();
+    const changed = [];
+    for (const n of all) {
+      if (n.locked) { c.skipped++; continue; }
+      live.add(n.id);
+      if (!state[n.id] || state[n.id].modified !== n.modified) changed.push(n);
+    }
+
+    const docs = [], modById = {};
+    for (const n of changed) {
+      try {
+        const d = toDoc(n);
+        const prev = state[n.id] || prevState[n.id];
+        if (prev && prev.rev) d._rev = prev.rev;
+        docs.push(d);
+        modById[d._id] = n.id;
+      } catch (e) {
+        c.errors++;
+        log(`error reading note ${n.id}: ${e.message}`);
+      }
+    }
+
+    // Gone from Notes (or now locked) -> delete in CouchDB.
+    const dels = Object.keys(dry ? {} : state).filter(id => !live.has(id))
+      .map(id => ({ _id: 'note:' + encodeURIComponent(id), _rev: state[id].rev, _deleted: true }));
+
+    if (dry) {
+      const outDir = cwd() + '/out';
+      mkdirp(outDir);
+      for (const d of docs) {
+        writeFile(`${outDir}/${d._id.replace(/^note:/, '')}.json`, JSON.stringify(d, null, 2));
+        state[modById[d._id]] = { modified: d.modified };
+        c.sent++;
+      }
+      for (const id of Object.keys(state)) if (!live.has(id)) { delete state[id]; c.deleted++; }
+      saveState();
+      log(`dry-run: wrote ${c.sent} file(s) to ${outDir}`);
+    } else {
+      if (docs.length) {
+        const r = bulkSend(docs);
+        for (const d of docs) {
+          if (r.ok.has(d._id)) { state[modById[d._id]] = { modified: d.modified, rev: r.ok.get(d._id) }; c.sent++; }
+        }
+        c.errors += r.failed.length;
+        r.failed.forEach(id => log(`error sending ${id}`));
+        saveState();
+      }
+      if (dels.length) {
+        const r = bulkSend(dels);
+        for (const d of dels) {
+          if (r.ok.has(d._id)) { delete state[decodeURIComponent(d._id.slice(5))]; c.deleted++; }
+        }
+        c.errors += r.failed.length;
+        saveState();
+      }
+    }
+  } catch (e) {
+    fatal = true;
+    c.errors++;
+    log(`fatal: ${e.message}`);
+  }
+
+  log(`read=${c.read} sent=${c.sent} deleted=${c.deleted} skipped_locked=${c.skipped} errors=${c.errors} duration=${((Date.now() - t0) / 1000).toFixed(1)}s${dry ? ' (dry-run)' : ''}`);
+  if (fatal) $.exit(1);
+}
