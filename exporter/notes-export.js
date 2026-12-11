@@ -130,16 +130,34 @@ function listNotes() {
   return notes;
 }
 
+// Inline images (drawings, photos) become CouchDB attachments: the html keeps
+// <img data-att="img0.png"> and the web app points it at the attachment URL.
+// Anything else (<img> without a data: URI, PDFs and other files) is dropped.
+const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/heic': 'heic', 'image/webp': 'webp' };
+function splitImages(body) {
+  const att = {};
+  let k = 0;
+  const html = body.replace(/<img\b[^>]*>/gi, tag => {
+    const m = tag.match(/src="data:(image\/[\w.+-]+);base64,([^"]+)"/i);
+    if (!m) return '';
+    const name = `img${k++}.${EXT[m[1].toLowerCase()] || 'bin'}`;
+    att[name] = { content_type: m[1], data: m[2].replace(/\s+/g, '') };
+    return `<img data-att="${name}">`;
+  });
+  return { html, att };
+}
+
 function toDoc(n) {
   const note = n.folderRef.notes[n.index];
+  const { html, att } = splitImages(note.body());
   return {
     _id: 'note:' + encodeURIComponent(n.id),
     type: 'note',
     title: note.name(),
     folder: n.folder,
     account: n.account,
-    // v1 is text only: drop inline images (base64 data URIs bloat docs).
-    html: note.body().replace(/<img\b[^>]*>/gi, ''),
+    html,
+    _attachments: att,
     text: note.plaintext(),
     created: note.creationDate().toISOString(),
     modified: n.modified,

@@ -101,6 +101,12 @@ function groupOf(iso) {
 DOMPurify.addHook('afterSanitizeAttributes', n => {
   if (n.tagName === 'A') { n.setAttribute('target', '_blank'); n.setAttribute('rel', 'noopener noreferrer'); }
 });
+// <img data-att="img0.png"> -> the note's attachment. ?d= is the digest, so the URL
+// changes with the image and the service worker can cache it for good.
+const withImages = d => (d.html || '').replace(/data-att="([^"]+)"/g, (m, name) => {
+  const a = d._attachments && d._attachments[name];
+  return a ? `src="/db/notes/${enc(d._id)}/${enc(name)}?d=${enc(a.digest)}" loading="lazy"` : m;
+});
 const clean = html => DOMPurify.sanitize(html || '', {
   FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select'],
 });
@@ -220,7 +226,7 @@ function renderNote() {
   const key = d._id + d._rev;
   if (box.dataset.key === key) return;
   box.dataset.key = key;
-  box.innerHTML = `<p class="note-date">${LONG.format(new Date(d.modified))}</p><div class="note-content">${clean(d.html)}</div>`;
+  box.innerHTML = `<p class="note-date">${LONG.format(new Date(d.modified))}</p><div class="note-content">${clean(withImages(d))}</div>`;
   box.scrollTop = 0;
 }
 
@@ -400,6 +406,7 @@ $('#logout').addEventListener('click', async () => {
   ctl?.abort();
   await fetch(`${DB}/_session`, { method: 'DELETE', credentials: 'include' }).catch(() => {});
   await idbClear();
+  await caches.delete('notes-img');
   notes.clear();
   renderAll();
   $('#menu').close();
