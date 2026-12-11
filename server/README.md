@@ -43,7 +43,7 @@ docker compose up -d
 | `notes_writer` (role `writer`) | Used by the Mac exporter. |
 | `notes_web` (role `web`) | Used by the web app. |
 | `notes/_security` | Only the `writer` and `web` roles can access the database. No anonymous access. |
-| `_design/auth` | A `validate_doc_update`: `writer` and admins may write anything. `web` may only **create** `inbox:*` documents (`type`, `title`, `text` of at most 20,000 characters, `created`); it can never change or delete a document, its own included. |
+| `_design/auth` | A `validate_doc_update`: `writer` and admins may write anything. `web` may only **create** two kinds of request document, and can never change or delete any document, its own included: `inbox:*` (a new note: `type`, `title`, `text` of at most 20,000 characters, `created`) and `delete:note:<id>` (delete that note: `type`, `created`). |
 
 Upgrading from a version with `notes_reader`: add `WEB_PASSWORD` to `.env` and run `./setup-db.sh`. Once the web app is logged in as `notes_web`, remove `READER_PASSWORD` from `.env` and run it again; that deletes `notes_reader`.
 

@@ -186,6 +186,14 @@ function createFromInbox(c) {
   return docs;
 }
 
+// ---------- delete requests from the web app ----------
+// delete:note:<id> documents. Returns them, to be removed once the run is done.
+function deleteRequests() {
+  const u = encodeURIComponent;
+  return http('GET', `${DB_URL}/_all_docs?include_docs=true&startkey=${u('"delete:note:"')}&endkey=${u('"delete:note:\ufff0"')}`)
+    .rows.map(r => r.doc);
+}
+
 // ---------- CouchDB send ----------
 // Returns { ok: Map(_id -> rev), failed: [_id] }. Retries conflicts once with the latest _rev.
 function bulkSend(docs) {
@@ -227,7 +235,7 @@ function run(argv) {
   const prevState = JSON.parse(readFile(statePath) || '{}'); // for revs even on --full
   const saveState = () => writeFile(statePath, JSON.stringify(state));
 
-  const c = { read: 0, sent: 0, deleted: 0, skipped: 0, errors: 0, inbox: 0, inboxFailed: 0 };
+  const c = { read: 0, sent: 0, deleted: 0, skipped: 0, errors: 0, inbox: 0, inboxFailed: 0, removed: 0, removeFailed: 0 };
   let fatal = false;
 
   try {
@@ -237,8 +245,27 @@ function run(argv) {
       try { inbox = createFromInbox(c); } catch (e) { c.inboxFailed++; log(`error reading inbox: ${e.message}`); }
     }
 
-    const all = listNotes();
+    let all = listNotes();
     c.read = all.length;
+
+    // Delete notes the web app asked to delete. Only notes that are live (not in Recently
+    // Deleted, which listNotes skips) and already exported qualify, so a repeated request
+    // can never delete a note for good. Notes.delete moves it to Recently Deleted.
+    let delReqs = [];
+    const keep = new Set(); // failed deletions: keep the request for the next run
+    if (!dry) {
+      try {
+        delReqs = deleteRequests();
+        const want = new Set(delReqs.map(d => decodeURIComponent(d._id.slice('delete:note:'.length))));
+        all = all.filter(n => {
+          if (!want.has(n.id) || n.locked || !state[n.id]) return true;
+          try { Notes.delete(n.folderRef.notes.byId(n.id)); c.removed++; return false; } catch (e) {
+            c.removeFailed++; keep.add('delete:note:' + encodeURIComponent(n.id));
+            log(`error deleting note ${n.id}: ${e.message}`); return true;
+          }
+        });
+      } catch (e) { c.removeFailed++; log(`error reading delete requests: ${e.message}`); }
+    }
     const live = new Set();
     const changed = [];
     for (const n of all) {
@@ -294,10 +321,12 @@ function run(argv) {
         c.errors += r.failed.length;
         saveState();
       }
-      if (inbox.length) {
-        const r = bulkSend(inbox.map(d => ({ _id: d._id, _rev: d._rev, _deleted: true })));
-        c.inbox = r.ok.size;
-        c.inboxFailed += r.failed.length;
+      // Requests are done: the new notes and the deletions are on the server now.
+      const reqs = [...inbox, ...delReqs.filter(d => !keep.has(d._id))];
+      if (reqs.length) {
+        const r = bulkSend(reqs.map(d => ({ _id: d._id, _rev: d._rev, _deleted: true })));
+        c.inbox = inbox.filter(d => r.ok.has(d._id)).length;
+        c.inboxFailed += inbox.length - c.inbox;
         r.failed.forEach(id => log(`error deleting ${id}`));
       }
     }
@@ -307,6 +336,6 @@ function run(argv) {
     log(`fatal: ${e.message}`);
   }
 
-  log(`read=${c.read} sent=${c.sent} deleted=${c.deleted} skipped_locked=${c.skipped} errors=${c.errors} inbox=${c.inbox} inbox_failed=${c.inboxFailed} duration=${((Date.now() - t0) / 1000).toFixed(1)}s${dry ? ' (dry-run)' : ''}`);
+  log(`read=${c.read} sent=${c.sent} deleted=${c.deleted} skipped_locked=${c.skipped} errors=${c.errors} inbox=${c.inbox} inbox_failed=${c.inboxFailed} removed=${c.removed} remove_failed=${c.removeFailed} duration=${((Date.now() - t0) / 1000).toFixed(1)}s${dry ? ' (dry-run)' : ''}`);
   if (fatal) $.exit(1);
 }

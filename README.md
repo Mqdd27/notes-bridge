@@ -2,7 +2,7 @@
 
 Read your Apple Notes on any device with a browser, Android included, without third-party note apps.
 
-notes-bridge exports Apple Notes from a Mac to a self-hosted CouchDB, and a lightweight PWA reads them from there. Existing notes only ever flow one way, from the Mac to the browser, so nothing can corrupt them. The one thing the web app can write is a *new* note, which the Mac then adds to Apple Notes.
+notes-bridge exports Apple Notes from a Mac to a self-hosted CouchDB, and a lightweight PWA reads them from there. Note contents only ever flow one way, from the Mac to the browser, so nothing can corrupt them. The web app can only ask for two things, a *new* note or a note *deleted*, and the Mac carries them out in Apple Notes.
 
 ```
 Mac                                  Home server (Docker)                      Any browser
@@ -15,7 +15,7 @@ Mac                                  Home server (Docker)                      A
 
 - **Mac:** a LaunchAgent runs the exporter every 5 minutes. It reads Apple Notes over Apple Events and pushes only what changed, as user `notes_writer`.
 - **Server:** CouchDB holds one document per note. Caddy serves the web app and proxies `/db`. Cloudflare Tunnel and Access in front are optional.
-- **Browser:** the PWA logs in as `notes_web`, keeps a copy in IndexedDB and follows `_changes` while it is open. New notes written there become `inbox:*` documents. On its next run the exporter turns each one into a note in the folder **From Notes Bridge** and deletes the document.
+- **Browser:** the PWA logs in as `notes_web`, keeps a copy in IndexedDB and follows `_changes` while it is open. New notes written there become `inbox:*` documents, and deleting a note creates a `delete:note:*` document. On its next run the exporter carries them out in Apple Notes (new notes go to the folder **From Notes Bridge**, deleted ones to Recently Deleted) and removes the requests.
 
 > **Status:** exporter, server, web app and scheduled sync work. Creating notes from the web app is next.
 
@@ -156,4 +156,4 @@ Nested folders are stored as a path (`Parent/Child`). Notes removed from Apple N
 - [x] Server: CouchDB + Caddy behind Cloudflare Tunnel ([server/README.md](server/README.md))
 - [x] PWA in the style of Apple Notes ([web/README.md](web/README.md))
 - [x] Scheduled sync with launchd
-- [x] Create new notes from the web app
+- [x] Create and delete notes from the web app

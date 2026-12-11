@@ -65,18 +65,26 @@ fi
 # Only members can read; nobody anonymous.
 call PUT /notes/_security '{"admins":{"names":[],"roles":[]},"members":{"names":[],"roles":["writer","web","reader"]}}' "200"
 
-# "writer" and admins may write anything. "web" may only create new inbox:* documents
-# (no updates, no deletes). Everyone else is read-only.
+# "writer" and admins may write anything. "web" may only create two kinds of request
+# documents, never change or delete anything: inbox:* (a new note) and delete:note:*
+# (delete that note). The Mac carries them out. Everyone else is read-only.
 VDU=$(tr -s ' \n' ' ' <<'JS'
 function (doc, old, ctx) {
   var r = ctx.roles;
   if (r.indexOf('_admin') !== -1 || r.indexOf('writer') !== -1) return;
   if (r.indexOf('web') === -1) throw({forbidden: 'read-only user'});
   if (old || doc._deleted) throw({forbidden: 'web may only create documents'});
-  if (doc._id.indexOf('inbox:') !== 0 || doc.type !== 'inbox') throw({forbidden: 'web may only create inbox:* documents of type inbox'});
-  for (var k in doc) if (['_id', '_rev', '_revisions', 'type', 'title', 'text', 'created'].indexOf(k) === -1) throw({forbidden: 'unexpected field ' + k});
-  if (typeof doc.title !== 'string' || doc.title.length > 1000) throw({forbidden: 'title must be a string of at most 1000 characters'});
-  if (typeof doc.text !== 'string' || doc.text.length > 20000) throw({forbidden: 'text must be a string of at most 20000 characters'});
+  var allowed;
+  if (doc._id.indexOf('inbox:') === 0 && doc.type === 'inbox') {
+    allowed = ['type', 'title', 'text', 'created'];
+    if (typeof doc.title !== 'string' || doc.title.length > 1000) throw({forbidden: 'title must be a string of at most 1000 characters'});
+    if (typeof doc.text !== 'string' || doc.text.length > 20000) throw({forbidden: 'text must be a string of at most 20000 characters'});
+  } else if (doc._id.indexOf('delete:note:') === 0 && doc.type === 'delete') {
+    allowed = ['type', 'created'];
+  } else {
+    throw({forbidden: 'web may only create inbox:* or delete:note:* documents'});
+  }
+  for (var k in doc) if (['_id', '_rev', '_revisions'].concat(allowed).indexOf(k) === -1) throw({forbidden: 'unexpected field ' + k});
   if (typeof doc.created !== 'string' || isNaN(Date.parse(doc.created))) throw({forbidden: 'created must be an ISO 8601 date'});
 }
 JS

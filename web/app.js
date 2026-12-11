@@ -1,7 +1,7 @@
 // notes-bridge web app: Apple Notes viewer.
 // One-way sync from CouchDB _changes into IndexedDB; everything renders from memory.
-// The only write: new notes go to an IndexedDB outbox, then to inbox:* documents that
-// the Mac turns into real notes.
+// The only writes are requests that the Mac carries out: new notes (inbox:*) and
+// deletions (delete:note:*). They wait in an IndexedDB outbox until sent.
 
 const DB = '/db';
 const ALL = '*';          // "all notes" pseudo-folder
@@ -104,8 +104,12 @@ const clean = html => DOMPurify.sanitize(html || '', {
   FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select'],
 });
 
-// Real notes, without inbox documents waiting for the Mac.
-const realNotes = () => [...notes.values()].filter(d => d.type === 'note');
+// Real notes, without requests waiting for the Mac and without notes asked to be deleted.
+function realNotes() {
+  const gone = new Set();
+  for (const d of notes.values()) if (d.type === 'delete') gone.add(d._id.slice('delete:'.length));
+  return [...notes.values()].filter(d => d.type === 'note' && !gone.has(d._id));
+}
 
 // ---------- render: folders ----------
 function renderFolders() {
@@ -189,6 +193,7 @@ function renderNote() {
   const back = $('#note-back');
   back.href = `#/f/${enc(route.folder)}`;
   back.querySelector('span').textContent = folderName(route.folder);
+  $('#delete-btn').hidden = !d;
   if (!d) {
     box.dataset.key = '';
     box.innerHTML = route.id ? '<p class="empty">Note not found</p>' : '';
@@ -231,7 +236,7 @@ async function applyChanges(results, seq) {
   const puts = [], dels = [];
   for (const r of results) {
     if (r.deleted) { dels.push(r.id); notes.delete(r.id); }
-    else if (r.doc && (r.doc.type === 'note' || r.doc.type === 'inbox')) { puts.push(r.doc); notes.set(r.id, prep({ ...r.doc })); }
+    else if (r.doc && ['note', 'inbox', 'delete'].includes(r.doc.type)) { puts.push(r.doc); notes.set(r.id, prep({ ...r.doc })); }
   }
   await idbApply(puts, dels, seq);
   if (puts.length || dels.length) renderAll();
@@ -318,6 +323,17 @@ $('#compose-form').addEventListener('submit', async e => {
   notes.set(d._id, prep({ ...d, _queued: true }));
   location.hash = '#/f/' + enc(ALL);
   renderList();
+  flushOutbox();
+});
+
+$('#delete-btn').addEventListener('click', async () => {
+  const d = route.id && notes.get(route.id);
+  if (!d || !confirm(`Delete "${d.title || 'New Note'}"?\n\nYour Mac moves it to Recently Deleted on its next sync.`)) return;
+  const req = { _id: 'delete:' + d._id, type: 'delete', created: new Date().toISOString() };
+  await outboxPut(req);
+  notes.set(req._id, prep({ ...req, _queued: true }));
+  location.hash = '#/f/' + enc(route.folder);
+  renderAll();
   flushOutbox();
 });
 

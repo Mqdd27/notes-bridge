@@ -1,6 +1,6 @@
 # Web app
 
-A PWA for browsing your notes and jotting down new ones, styled after Apple Notes, in light and dark mode. Plain HTML, CSS and ES modules, with no build step, no framework and no npm.
+A PWA for browsing your notes, jotting down new ones and deleting old ones, styled after Apple Notes, in light and dark mode. Plain HTML, CSS and ES modules, with no build step, no framework and no npm.
 
 | File | Purpose |
 | --- | --- |
@@ -47,6 +47,12 @@ curl -s -u "$COUCHDB_USER:$COUCHDB_PASSWORD" -X DELETE \
 ```
 
 The entry disappears from the web app on its next sync. A note still marked *Not sent yet* exists only on that phone: **Sign Out and Delete Local Data** drops it.
+
+## Deleting notes
+
+The trash button (top right of a note) asks for confirmation, then saves a `delete:note:<id>` request to the outbox. The note disappears from the app at once. The request is sent like a new note.
+
+On its next run the exporter moves the note to **Recently Deleted** in Apple Notes, so it can be restored there for 30 days. The note disappears from CouchDB and from every device. The exporter only acts on notes that are live and already exported. A note that is already in Recently Deleted is never touched, so a repeated request can never delete anything for good. Editing a note's text from the app is still not possible.
 
 ## Deploy
 
