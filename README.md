@@ -8,7 +8,7 @@ notes-bridge exports Apple Notes from a Mac to a self-hosted CouchDB, and a ligh
 Apple Notes (Mac) ──► exporter (JXA, launchd) ──► reverse proxy /db ──► CouchDB ──► PWA (offline, IndexedDB)
 ```
 
-> **Status:** early. The exporter works; the server setup and the web app are in progress.
+> **Status:** early. Exporter, server and web app work; scheduled sync is next.
 
 ## Features
 
@@ -111,7 +111,7 @@ Nested folders are stored as a path (`Parent/Child`). Notes removed from Apple N
 ## Roadmap
 
 - [x] Exporter
-- [ ] Server: CouchDB + Caddy behind Cloudflare Tunnel
-- [ ] Read-only PWA in the style of Apple Notes
+- [x] Server: CouchDB + Caddy behind Cloudflare Tunnel ([server/README.md](server/README.md))
+- [x] Read-only PWA in the style of Apple Notes ([web/README.md](web/README.md))
 - [ ] Scheduled sync with launchd
 - [ ] Create new notes from the web app
