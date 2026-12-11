@@ -89,7 +89,11 @@ svg { width: 22px; height: 22px; flex: none; }
 .folder svg { color: var(--accent); }
 .folder .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folder .count { color: var(--text2); font-variant-numeric: tabular-nums; }
-.folder.sel { background: var(--sel); }
+/* Selection only shows when list and detail are side by side, as on iPad. */
+@media (min-width: 768px) {
+  .folder.sel, .row.sel { background: var(--sel); }
+  .row.sel::before, .row.sel + .row::before { display: none; }
+}
 
 /* ---------- note list ---------- */
 .search {
@@ -108,8 +112,6 @@ svg { width: 22px; height: 22px; flex: none; }
   content: ""; position: absolute; left: 12px; right: 12px; top: 0;
   border-top: 1px solid var(--sep);
 }
-.row.sel { background: var(--sel); }
-.row.sel::before, .row.sel + .row::before { display: none; }
 .row-title, .row-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-title { font-weight: 600; }
 .row-sub { color: var(--text2); font-size: 14px; margin-top: 1px; }

@@ -5,10 +5,19 @@ Read your Apple Notes on any device with a browser, Android included, without th
 notes-bridge exports Apple Notes from a Mac to a self-hosted CouchDB, and a lightweight PWA reads them from there. The sync is one-way and the web app is read-only, so nothing can ever corrupt your notes.
 
 ```
-Apple Notes (Mac) ──► exporter (JXA, launchd) ──► reverse proxy /db ──► CouchDB ──► PWA (offline, IndexedDB)
+Mac                                  Home server (Docker)                      Any browser
+┌──────────────────────┐   HTTPS    ┌───────────────────────────────┐        ┌─────────────────┐
+│ Apple Notes          │  (tunnel,  │ Caddy :8085                   │  HTTPS │ PWA             │
+│   ▲ JXA, every 5 min │   access)  │  ├─ /      static web app     │ ◄────► │  IndexedDB      │
+│ exporter (launchd) ──┼──────────► │  └─ /db/*  CouchDB  (notes)   │        │  _changes sync  │
+└──────────────────────┘ _bulk_docs └───────────────────────────────┘        └─────────────────┘
 ```
 
-> **Status:** early. Exporter, server and web app work; scheduled sync is next.
+- **Mac:** a LaunchAgent runs the exporter every 5 minutes. It reads Apple Notes over Apple Events and pushes only what changed, as user `notes_writer`.
+- **Server:** CouchDB holds one document per note. Caddy serves the web app and proxies `/db`. Cloudflare Tunnel and Access in front are optional.
+- **Browser:** the PWA logs in as the read-only user `notes_reader`, keeps a copy in IndexedDB and follows `_changes` while it is open.
+
+> **Status:** exporter, server, web app and scheduled sync work. Creating notes from the web app is next.
 
 ## Features
 
@@ -30,6 +39,7 @@ Apple Notes (Mac) ──► exporter (JXA, launchd) ──► reverse proxy /db 
 | --- | --- |
 | `exporter/notes-export.js` | The exporter (JXA). |
 | `exporter/run.sh` | Wrapper: loads `exporter/.env`, runs the exporter, appends to the log. |
+| `exporter/install.sh`, `exporter/uninstall.sh` | Add or remove the LaunchAgent that runs the exporter every 5 minutes. |
 
 ### 1. Try it without a server
 
@@ -77,6 +87,36 @@ exporter/run.sh --full   # ignore saved state and resend every note
 
 Logs go to `~/Library/Logs/notes-bridge.log`.
 
+### 4. Run every 5 minutes
+
+```bash
+exporter/install.sh     # install and run once now
+exporter/uninstall.sh   # remove (keeps log and sync state)
+```
+
+`install.sh` copies `run.sh`, `notes-export.js` and `.env` to `~/Library/Application Support/notes-bridge/bin/` and points a LaunchAgent (`~/Library/LaunchAgents/local.notes-bridge.plist`) at that copy. LaunchAgents may not read `~/Documents`, `~/Desktop` or iCloud Drive, so running from a clone there would fail with exit code 126. **Re-run `install.sh` after pulling changes or editing `.env`.**
+
+- **Schedule:** every 300 s and at login. launchd never starts a second run while one is still going. Runs missed while the Mac sleeps are coalesced into one run after it wakes.
+- **Permissions:** the scheduled runs use `osascript` directly, so macOS may ask once more whether it may control **Notes**, or whether `security` may read the Keychain items. Answer **OK** / **Always Allow**. If you miss the dialog, the log shows `Not authorized to send Apple events to Notes` (error -1743). Enable `osascript` under System Settings → Privacy & Security → Automation → Notes, then wait for the next run or start one with `launchctl kickstart gui/$(id -u)/local.notes-bridge`.
+- **Failures:** after 3 failed runs in a row you get one macOS notification. The counter resets on the next successful run.
+
+### Logs
+
+```bash
+tail -f ~/Library/Logs/notes-bridge.log
+launchctl print gui/$(id -u)/local.notes-bridge | grep -E 'runs|last exit'
+```
+
+Each run logs one line: `read=… sent=… deleted=… skipped_locked=… errors=… duration=…`. When the log grows past 1 MB, `run.sh` keeps only its newest half.
+
+### Full resync
+
+```bash
+exporter/run.sh --full
+```
+
+This resends every note, ignoring saved state. Use it after restoring or recreating the CouchDB database. It is safe while the LaunchAgent is installed.
+
 ### Configuration
 
 | Variable | Default | Description |
@@ -113,5 +153,5 @@ Nested folders are stored as a path (`Parent/Child`). Notes removed from Apple N
 - [x] Exporter
 - [x] Server: CouchDB + Caddy behind Cloudflare Tunnel ([server/README.md](server/README.md))
 - [x] Read-only PWA in the style of Apple Notes ([web/README.md](web/README.md))
-- [ ] Scheduled sync with launchd
+- [x] Scheduled sync with launchd
 - [ ] Create new notes from the web app
