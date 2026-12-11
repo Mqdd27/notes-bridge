@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -18,7 +18,7 @@
 })();
 </script>
 <script src="vendor/purify.min.js?v=3.5.1" defer></script>
-<script type="module" src="app.js?v=2"></script>
+<script type="module" src="app.js?v=3"></script>
 </head>
 <body data-view="folders">
 
@@ -33,21 +33,21 @@
 <main id="app">
   <section id="folders" class="pane">
     <header class="bar">
-      <h1 class="bar-title">Folder</h1>
-      <button id="menu-btn" class="icon-btn" aria-label="Pengaturan"><svg><use href="#i-more"/></svg></button>
+      <h1 class="bar-title">Folders</h1>
+      <button id="menu-btn" class="icon-btn" aria-label="Settings"><svg><use href="#i-more"/></svg></button>
     </header>
     <nav id="folder-list" class="scroll"></nav>
   </section>
 
   <section id="list" class="pane">
     <header class="bar">
-      <a class="back" href="#/"><svg><use href="#i-back"/></svg>Folder</a>
-      <h1 id="list-title" class="bar-title">Semua</h1>
-      <button id="new-btn" class="icon-btn" aria-label="Catatan baru"><svg><use href="#i-compose"/></svg></button>
+      <a class="back" href="#/"><svg><use href="#i-back"/></svg>Folders</a>
+      <h1 id="list-title" class="bar-title">All Notes</h1>
+      <button id="new-btn" class="icon-btn" aria-label="New note"><svg><use href="#i-compose"/></svg></button>
     </header>
     <label class="search">
       <svg><use href="#i-search"/></svg>
-      <input id="search" type="search" placeholder="Cari" autocomplete="off">
+      <input id="search" type="search" placeholder="Search" autocomplete="off">
     </label>
     <div id="note-list" class="scroll"></div>
     <footer id="sync" class="sync"></footer>
@@ -55,7 +55,7 @@
 
   <section id="note" class="pane">
     <header class="bar">
-      <a id="note-back" class="back" href="#/"><svg><use href="#i-back"/></svg><span>Semua</span></a>
+      <a id="note-back" class="back" href="#/"><svg><use href="#i-back"/></svg><span>All Notes</span></a>
     </header>
     <article id="note-body" class="scroll"></article>
   </section>
@@ -64,35 +64,35 @@
 <div id="login" hidden>
   <form id="login-form" class="login-card">
     <h1>Notes</h1>
-    <input name="name" autocomplete="username" placeholder="Nama pengguna" required>
-    <input name="password" type="password" autocomplete="current-password" placeholder="Kata sandi" required>
+    <input name="name" autocomplete="username" placeholder="Username" required>
+    <input name="password" type="password" autocomplete="current-password" placeholder="Password" required>
     <p id="login-error" class="login-error" hidden></p>
-    <button type="submit">Masuk</button>
+    <button type="submit">Sign In</button>
   </form>
 </div>
 
-<dialog id="compose" aria-label="Catatan baru">
+<dialog id="compose" aria-label="New note">
   <form id="compose-form">
     <header class="compose-bar">
-      <button id="compose-cancel" type="button">Batal</button>
-      <span>Catatan Baru</span>
-      <button type="submit" class="done">Selesai</button>
+      <button id="compose-cancel" type="button">Cancel</button>
+      <span>New Note</span>
+      <button type="submit" class="done">Done</button>
     </header>
-    <input id="compose-title" name="title" placeholder="Judul" maxlength="1000" autocomplete="off">
-    <textarea name="text" placeholder="Tulis catatan…" maxlength="20000"></textarea>
+    <input id="compose-title" name="title" placeholder="Title" maxlength="1000" autocomplete="off">
+    <textarea name="text" placeholder="Write a note…" maxlength="20000"></textarea>
   </form>
 </dialog>
 
 <dialog id="menu">
   <form method="dialog">
-    <p class="menu-label">Tampilan</p>
+    <p class="menu-label">Appearance</p>
     <div class="segmented" id="theme-choice">
-      <button value="system" type="button">Sistem</button>
-      <button value="light" type="button">Terang</button>
-      <button value="dark" type="button">Gelap</button>
+      <button value="system" type="button">System</button>
+      <button value="light" type="button">Light</button>
+      <button value="dark" type="button">Dark</button>
     </div>
-    <button id="logout" type="button" class="menu-danger">Keluar dan hapus data lokal</button>
-    <button class="menu-close">Tutup</button>
+    <button id="logout" type="button" class="menu-danger">Sign Out and Delete Local Data</button>
+    <button class="menu-close">Close</button>
   </form>
 </dialog>
 

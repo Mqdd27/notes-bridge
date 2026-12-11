@@ -15,7 +15,7 @@ const SKIP_FOLDERS = env('NOTES_BRIDGE_SKIP_FOLDERS', 'Recently Deleted,Baru Dih
 const STATE_DIR = env('HOME', '') + '/Library/Application Support/notes-bridge';
 // New notes from the web app (inbox:* documents) land here.
 const INBOX_ACCOUNT = env('NOTES_BRIDGE_INBOX_ACCOUNT', 'iCloud');
-const INBOX_FOLDER = env('NOTES_BRIDGE_INBOX_FOLDER', 'Dari Samsung');
+const INBOX_FOLDER = env('NOTES_BRIDGE_INBOX_FOLDER', 'From Notes Bridge');
 const BATCH = 100;
 
 const app = Application.currentApplication();

@@ -61,38 +61,38 @@ let query = '';
 
 const fkey = d => `${d.account}|${d.folder}`;
 const leaf = path => path.split('/').pop();
-const folderName = k => k === ALL ? 'Semua' : leaf(k.slice(k.indexOf('|') + 1));
+const folderName = k => k === ALL ? 'All Notes' : leaf(k.slice(k.indexOf('|') + 1));
 
 function prep(d) {
   const title = d.title || '';
   const lines = (d.text || '').split('\n');
   if (lines[0].trim() === title.trim()) lines.shift();
-  d._snip = lines.join(' ').replace(/\s+/g, ' ').trim().slice(0, 140) || 'Tidak ada teks tambahan';
+  d._snip = lines.join(' ').replace(/\s+/g, ' ').trim().slice(0, 140) || 'No additional text';
   d._s = (title + '\n' + (d.text || '')).toLowerCase();
   return d;
 }
 
 // ---------- dates ----------
-const TIME = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit' });
-const WEEKDAY = new Intl.DateTimeFormat('id-ID', { weekday: 'long' });
-const MONTH = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' });
-const LONG = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeStyle: 'short' });
+const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+const WEEKDAY = new Intl.DateTimeFormat('en-GB', { weekday: 'long' });
+const MONTH = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' });
+const LONG = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeStyle: 'short' });
 const today = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime(); };
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
 function fmtDate(iso) {
   const t = new Date(iso), start = today();
   if (t >= start) return TIME.format(t);
-  if (t >= start - DAY) return 'Kemarin';
+  if (t >= start - DAY) return 'Yesterday';
   if (t >= start - 6 * DAY) return cap(WEEKDAY.format(t));
   const p = n => String(n).padStart(2, '0');
   return `${p(t.getDate())}/${p(t.getMonth() + 1)}/${p(t.getFullYear() % 100)}`;
 }
 function groupOf(iso) {
   const t = new Date(iso), start = today();
-  if (t >= start) return 'Hari Ini';
-  if (t >= start - 7 * DAY) return '7 Hari Terakhir';
-  if (t >= start - 30 * DAY) return '30 Hari Terakhir';
+  if (t >= start) return 'Today';
+  if (t >= start - 7 * DAY) return 'Previous 7 Days';
+  if (t >= start - 30 * DAY) return 'Previous 30 Days';
   return cap(MONTH.format(t));
 }
 
@@ -120,8 +120,8 @@ function renderFolders() {
     `<a class="folder" href="#/f/${enc(k)}" data-k="${esc(k)}" style="--depth:${depth}">` +
     `<svg><use href="#i-folder"/></svg><span class="name">${esc(name)}</span><span class="count">${n}</span></a>`;
 
-  let html = row(ALL, 'Semua', all.length, 0), lastAcc;
-  for (const k of [...counts.keys()].sort((a, b) => a.localeCompare(b, 'id'))) {
+  let html = row(ALL, 'All Notes', all.length, 0), lastAcc;
+  for (const k of [...counts.keys()].sort((a, b) => a.localeCompare(b, 'en'))) {
     const i = k.indexOf('|'), acc = k.slice(0, i), path = k.slice(i + 1);
     if (accounts.size > 1 && acc !== lastAcc) { html += `<p class="group-label">${esc(acc)}</p>`; lastAcc = acc; }
     html += row(k, leaf(path), counts.get(k), path.split('/').length - 1);
@@ -144,17 +144,17 @@ function renderList() {
   items = realNotes()
     .filter(d => (f === ALL || fkey(d) === f) && (!q || d._s.includes(q)))
     .sort((a, b) => (a.modified < b.modified ? 1 : -1));
-  // New notes waiting for the Mac go on top of "Semua".
+  // New notes waiting for the Mac go on top of "All Notes".
   const pending = f !== ALL ? [] : [...notes.values()]
     .filter(d => d.type === 'inbox' && (!q || d._s.includes(q)))
     .sort((a, b) => (a.created < b.created ? 1 : -1));
   $('#list-title').textContent = folderName(f);
   const box = $('#note-list'), top = box.scrollTop;
-  box.innerHTML = items.length || pending.length ? '' : `<p class="empty">${q ? 'Tidak ada hasil' : 'Tidak ada catatan'}</p>`;
+  box.innerHTML = items.length || pending.length ? '' : `<p class="empty">${q ? 'No Results' : 'No Notes'}</p>`;
   if (pending.length) {
-    box.innerHTML = '<h2 class="group">Menunggu Mac</h2>' + pending.map(d =>
-      `<div class="row pending"><div class="row-title">${esc(d.title || 'Catatan Baru')}</div>` +
-      `<div class="row-sub"><time>${d._queued ? 'Belum terkirim' : 'Menunggu Mac'}</time>${esc(d._snip)}</div></div>`).join('');
+    box.innerHTML = '<h2 class="group">Waiting for Mac</h2>' + pending.map(d =>
+      `<div class="row pending"><div class="row-title">${esc(d.title || 'New Note')}</div>` +
+      `<div class="row-sub"><time>${d._queued ? 'Not sent yet' : 'Waiting for Mac'}</time>${esc(d._snip)}</div></div>`).join('');
   }
   shown = 0; lastGroup = null;
   showMore();
@@ -167,7 +167,7 @@ function showMore() {
     const d = items[shown], g = groupOf(d.modified);
     if (g !== lastGroup) { html += `<h2 class="group">${g}</h2>`; lastGroup = g; }
     html += `<a class="row" href="#/n/${enc(route.folder)}/${enc(d._id)}" data-id="${esc(d._id)}">` +
-      `<div class="row-title">${esc(d.title || 'Catatan Baru')}</div>` +
+      `<div class="row-title">${esc(d.title || 'New Note')}</div>` +
       `<div class="row-sub"><time>${fmtDate(d.modified)}</time>${esc(d._snip)}</div>` +
       (route.folder === ALL ? `<div class="row-folder"><svg><use href="#i-folder"/></svg>${esc(leaf(d.folder))}</div>` : '') +
       `</a>`;
@@ -191,7 +191,7 @@ function renderNote() {
   back.querySelector('span').textContent = folderName(route.folder);
   if (!d) {
     box.dataset.key = '';
-    box.innerHTML = route.id ? '<p class="empty">Catatan tidak ditemukan</p>' : '';
+    box.innerHTML = route.id ? '<p class="empty">Note not found</p>' : '';
     return;
   }
   const key = d._id + d._rev;
@@ -241,7 +241,7 @@ async function syncLoop() {
   if (syncing || document.hidden) return;
   syncing = true;
   let delay = 2000;
-  setSync('Menyinkronkan…');
+  setSync('Syncing…');
   try {
     while (!document.hidden) {
       ctl = new AbortController();
@@ -253,12 +253,12 @@ async function syncLoop() {
           { credentials: 'include', signal: ctl.signal, redirect: 'manual', cache: 'no-store' });
         if (res.status === 401) { showLogin(); return; }
         // Cloudflare Access session expired: it redirects to its login page.
-        if (res.type === 'opaqueredirect') { setSync('Sesi habis. <a href="">Muat ulang</a>'); return; }
+        if (res.type === 'opaqueredirect') { setSync('Session expired. <a href="">Reload</a>'); return; }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const { results, last_seq } = await res.json();
         await applyChanges(results, last_seq);
         delay = 2000;
-        setSync(`Tersinkron ${TIME.format(new Date())}`);
+        setSync(`Synced ${TIME.format(new Date())}`);
       } catch (e) {
         if (e.name === 'AbortError') return;
         setSync('Offline');
@@ -289,7 +289,7 @@ async function flushOutbox() {
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d),
       });
       if (res.status === 401) { showLogin(); return; }
-      if (res.status === 403) { setSync('Catatan baru ditolak server. Masuk dengan pengguna web.'); return; }
+      if (res.status === 403) { setSync('The server rejected the new note. Sign in as the web user.'); return; }
       // 409: already on the server (an earlier send whose answer got lost).
       if (!res.ok && res.status !== 409) return;
       const rev = res.ok ? (await res.json()).rev : undefined;
@@ -322,7 +322,7 @@ $('#compose-form').addEventListener('submit', async e => {
 });
 
 // ---------- login ----------
-function showLogin() { $('#login').hidden = false; setSync('Belum masuk'); }
+function showLogin() { $('#login').hidden = false; setSync('Signed out'); }
 $('#login-form').addEventListener('submit', async e => {
   e.preventDefault();
   const f = new FormData(e.target), err = $('#login-error');
@@ -332,7 +332,7 @@ $('#login-form').addEventListener('submit', async e => {
     body: JSON.stringify({ name: f.get('name'), password: f.get('password') }),
   }).catch(() => null);
   if (res?.ok) { $('#login').hidden = true; e.target.reset(); syncLoop(); return; }
-  err.textContent = res ? 'Nama pengguna atau kata sandi salah.' : 'Tidak bisa terhubung ke server.';
+  err.textContent = res ? 'Wrong username or password.' : 'Cannot reach the server.';
   err.hidden = false;
 });
 
