@@ -25,6 +25,12 @@
 
 	handle {
 		root * /srv
+		# Versioned assets (?v=...) never change; everything else (index.html, sw.js,
+		# manifest, icons) is revalidated each time, which is a cheap 304.
+		@versioned query v=*
+		@unversioned not query v=*
+		header @versioned Cache-Control "public, max-age=31536000, immutable"
+		header @unversioned Cache-Control "no-cache"
 		file_server
 	}
 }

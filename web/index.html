@@ -1,11 +1,86 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="id">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FFFFFF">
 <title>Notes</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="app.css?v=1">
+<script>
+// Apply the theme before first paint (no flash).
+(function () {
+  var t = localStorage.getItem('theme') || 'system';
+  var dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+})();
+</script>
+<script src="vendor/purify.min.js?v=3.5.1" defer></script>
+<script type="module" src="app.js?v=1"></script>
 </head>
-<body style="font-family: system-ui, sans-serif; padding: 2rem">
-<p>notes-bridge is running. The web app is coming soon.</p>
+<body data-view="folders">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.3l2 2h8.7A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5L21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="7.5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="16.5" cy="12" r="1.4" fill="currentColor"/></symbol>
+</svg>
+
+<main id="app">
+  <section id="folders" class="pane">
+    <header class="bar">
+      <h1 class="bar-title">Folder</h1>
+      <button id="menu-btn" class="icon-btn" aria-label="Pengaturan"><svg><use href="#i-more"/></svg></button>
+    </header>
+    <nav id="folder-list" class="scroll"></nav>
+  </section>
+
+  <section id="list" class="pane">
+    <header class="bar">
+      <a class="back" href="#/"><svg><use href="#i-back"/></svg>Folder</a>
+      <h1 id="list-title" class="bar-title">Semua</h1>
+    </header>
+    <label class="search">
+      <svg><use href="#i-search"/></svg>
+      <input id="search" type="search" placeholder="Cari" autocomplete="off">
+    </label>
+    <div id="note-list" class="scroll"></div>
+    <footer id="sync" class="sync"></footer>
+  </section>
+
+  <section id="note" class="pane">
+    <header class="bar">
+      <a id="note-back" class="back" href="#/"><svg><use href="#i-back"/></svg><span>Semua</span></a>
+    </header>
+    <article id="note-body" class="scroll"></article>
+  </section>
+</main>
+
+<div id="login" hidden>
+  <form id="login-form" class="login-card">
+    <h1>Notes</h1>
+    <input name="name" autocomplete="username" placeholder="Nama pengguna" required>
+    <input name="password" type="password" autocomplete="current-password" placeholder="Kata sandi" required>
+    <p id="login-error" class="login-error" hidden></p>
+    <button type="submit">Masuk</button>
+  </form>
+</div>
+
+<dialog id="menu">
+  <form method="dialog">
+    <p class="menu-label">Tampilan</p>
+    <div class="segmented" id="theme-choice">
+      <button value="system" type="button">Sistem</button>
+      <button value="light" type="button">Terang</button>
+      <button value="dark" type="button">Gelap</button>
+    </div>
+    <button id="logout" type="button" class="menu-danger">Keluar dan hapus data lokal</button>
+    <button class="menu-close">Tutup</button>
+  </form>
+</dialog>
+
 </body>
 </html>
